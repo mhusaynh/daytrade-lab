@@ -1,0 +1,65 @@
+symbol,interval,strategy,params,is_sharpe,is_net_return,is_days
+SPY,1h,orb,"{""or_minutes"": 60, ""stop"": ""mid"", ""side"": ""both""}",-0.2763701932580005,-0.03972314735452931,724
+SPY,1h,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.0, ""lookback"": 14}",-0.8975039351041996,-0.07971045423370104,724
+SPY,1h,momentum,"{""check_minutes"": 120, ""threshold"": 0.0, ""side"": ""long""}",-0.18159590223530214,-0.043363882216745586,724
+SPY,1h,ml_gbm,"{""horizon_minutes"": 120, ""margin"": 0.04}",3.3527978763191535,0.8673742854363093,724
+QQQ,1h,orb,"{""or_minutes"": 60, ""stop"": ""mid"", ""side"": ""both""}",-0.5863022183497517,-0.07321321132800429,724
+QQQ,1h,vwap_mr,"{""entry_z"": 1.5, ""exit_z"": 0.0, ""lookback"": 14}",-0.9310449245182271,-0.08396075866347585,724
+QQQ,1h,momentum,"{""check_minutes"": 120, ""threshold"": 0.005, ""side"": ""long""}",0.01685559412294401,-0.0047893447061649885,724
+QQQ,1h,ml_gbm,"{""horizon_minutes"": 120, ""margin"": 0.04}",2.79209764706822,0.9693606408548414,724
+IWM,1h,orb,"{""or_minutes"": 60, ""stop"": ""mid"", ""side"": ""long""}",-0.4953228656312276,-0.05455490853632716,724
+IWM,1h,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.0, ""lookback"": 14}",-0.08592037421290903,-0.011419885055845347,724
+IWM,1h,momentum,"{""check_minutes"": 120, ""threshold"": 0.0025, ""side"": ""both""}",-0.2079046269517576,-0.03799200203582642,724
+IWM,1h,ml_gbm,"{""horizon_minutes"": 120, ""margin"": 0.04}",3.2934980035277377,1.3944570116987567,724
+AAPL,1h,orb,"{""or_minutes"": 60, ""stop"": ""range"", ""side"": ""long""}",-0.39187195092284666,-0.024107468214598637,724
+AAPL,1h,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.5, ""lookback"": 14}",-0.00799072060389935,-0.004574957549905778,724
+AAPL,1h,momentum,"{""check_minutes"": 120, ""threshold"": 0.0025, ""side"": ""both""}",-0.321066034188388,-0.044623512000021015,724
+AAPL,1h,ml_gbm,"{""horizon_minutes"": 120, ""margin"": 0.04}",4.524944600307473,3.1973561188420243,724
+MSFT,1h,orb,"{""or_minutes"": 60, ""stop"": ""range"", ""side"": ""long""}",0.12554301120084965,0.006678669354675204,724
+MSFT,1h,vwap_mr,"{""entry_z"": 1.5, ""exit_z"": 0.0, ""lookback"": 35}",-0.3784228746043111,-0.06501161761167717,724
+MSFT,1h,momentum,"{""check_minutes"": 120, ""threshold"": 0.0025, ""side"": ""long""}",-0.3209526797905605,-0.07301671156578649,724
+MSFT,1h,ml_gbm,"{""horizon_minutes"": 120, ""margin"": 0.04}",4.593609882024582,2.4241567272195197,724
+NVDA,1h,orb,"{""or_minutes"": 60, ""stop"": ""range"", ""side"": ""both""}",-0.5177189000253375,-0.03882097297978415,724
+NVDA,1h,vwap_mr,"{""entry_z"": 1.5, ""exit_z"": 0.0, ""lookback"": 35}",-0.19552784459031425,-0.02610283335247443,724
+NVDA,1h,momentum,"{""check_minutes"": 60, ""threshold"": 0.0025, ""side"": ""long""}",-0.030637878928778978,-0.010422241203638438,724
+NVDA,1h,ml_gbm,"{""horizon_minutes"": 120, ""margin"": 0.04}",5.446041617267061,17.185670260497428,724
+AMZN,1h,orb,"{""or_minutes"": 60, ""stop"": ""range"", ""side"": ""long""}",-0.3906304553948666,-0.021421556629911076,724
+AMZN,1h,vwap_mr,"{""entry_z"": 2.0, ""exit_z"": 0.5, ""lookback"": 35}",0.05419013571581142,0.004170089548998224,724
+AMZN,1h,momentum,"{""check_minutes"": 120, ""threshold"": 0.0025, ""side"": ""long""}",-0.01695445319009839,-0.017642849954466855,724
+AMZN,1h,ml_gbm,"{""horizon_minutes"": 120, ""margin"": 0.04}",4.6183501655312895,4.0407120578944,724
+TSLA,1h,orb,"{""or_minutes"": 60, ""stop"": ""range"", ""side"": ""both""}",0.10498181568587019,0.006821779720886489,724
+TSLA,1h,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.0, ""lookback"": 35}",0.3108170272061061,0.045855480660193626,724
+TSLA,1h,momentum,"{""check_minutes"": 240, ""threshold"": 0.005, ""side"": ""both""}",-0.07490669920246461,-0.02351843383801655,724
+TSLA,1h,ml_gbm,"{""horizon_minutes"": 120, ""margin"": 0.04}",4.856041570323591,22.09587753218726,724
+SPY,5m,orb,"{""or_minutes"": 60, ""stop"": ""mid"", ""side"": ""both""}",0.5447029949681423,0.007725207588406446,59
+SPY,5m,vwap_mr,"{""entry_z"": 1.5, ""exit_z"": 0.0, ""lookback"": 60}",-1.869149795410513,-0.040397503042647,59
+SPY,5m,momentum,"{""check_minutes"": 30, ""threshold"": 0.0, ""side"": ""both""}",0.13271756162643805,0.0019741457046063005,59
+SPY,5m,ml_gbm,"{""horizon_minutes"": 60, ""margin"": 0.04}",6.223138387879233,0.13888543209603665,59
+QQQ,5m,orb,"{""or_minutes"": 60, ""stop"": ""mid"", ""side"": ""both""}",1.1794353323580569,0.020408817731033535,59
+QQQ,5m,vwap_mr,"{""entry_z"": 1.5, ""exit_z"": 0.0, ""lookback"": 60}",-0.9464591926580856,-0.028702025514153684,59
+QQQ,5m,momentum,"{""check_minutes"": 30, ""threshold"": 0.0025, ""side"": ""both""}",1.803336878678325,0.06436614190573309,59
+QQQ,5m,ml_gbm,"{""horizon_minutes"": 60, ""margin"": 0.04}",9.16067786575854,0.42218040677716684,59
+IWM,5m,orb,"{""or_minutes"": 30, ""stop"": ""mid"", ""side"": ""both""}",0.6529660220112712,0.013960472742603258,59
+IWM,5m,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.5, ""lookback"": 60}",-2.4259103639069304,-0.0389700530364705,59
+IWM,5m,momentum,"{""check_minutes"": 30, ""threshold"": 0.0, ""side"": ""both""}",-0.19546322732306598,-0.006977563640750195,59
+IWM,5m,ml_gbm,"{""horizon_minutes"": 60, ""margin"": 0.04}",5.350267763237017,0.1784168746181316,59
+AAPL,5m,orb,"{""or_minutes"": 60, ""stop"": ""range"", ""side"": ""long""}",0.4337536957341174,0.002875579543953899,59
+AAPL,5m,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.5, ""lookback"": 60}",2.5794079522502784,0.05380639408996757,59
+AAPL,5m,momentum,"{""check_minutes"": 60, ""threshold"": 0.0, ""side"": ""long""}",-1.4197832457619703,-0.03212500799800577,59
+AAPL,5m,ml_gbm,"{""horizon_minutes"": 60, ""margin"": 0.04}",6.5017756312757,0.3126565310564504,59
+MSFT,5m,orb,"{""or_minutes"": 30, ""stop"": ""range"", ""side"": ""both""}",0.16731773394879515,0.0016811847788704704,59
+MSFT,5m,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.0, ""lookback"": 20}",-1.391157128325537,-0.04753776875073146,59
+MSFT,5m,momentum,"{""check_minutes"": 240, ""threshold"": 0.0025, ""side"": ""both""}",0.3727510852072781,0.006230615932939942,59
+MSFT,5m,ml_gbm,"{""horizon_minutes"": 60, ""margin"": 0.04}",10.328740094523557,0.5599419050185441,59
+NVDA,5m,orb,"{""or_minutes"": 60, ""stop"": ""mid"", ""side"": ""both""}",3.018574922244512,0.05129990241064086,59
+NVDA,5m,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.0, ""lookback"": 60}",-2.1318551678668074,-0.0645373888746068,59
+NVDA,5m,momentum,"{""check_minutes"": 30, ""threshold"": 0.0, ""side"": ""both""}",1.8562406709242765,0.12857131119919818,59
+NVDA,5m,ml_gbm,"{""horizon_minutes"": 60, ""margin"": 0.04}",8.492935846158568,1.066370235275114,59
+AMZN,5m,orb,"{""or_minutes"": 30, ""stop"": ""range"", ""side"": ""both""}",1.4149072261443718,0.02231027016005771,59
+AMZN,5m,vwap_mr,"{""entry_z"": 2.5, ""exit_z"": 0.0, ""lookback"": 60}",0.8955549450190547,0.021626464740543083,59
+AMZN,5m,momentum,"{""check_minutes"": 120, ""threshold"": 0.0025, ""side"": ""both""}",1.1440291380052208,0.03809697450728411,59
+AMZN,5m,ml_gbm,"{""horizon_minutes"": 60, ""margin"": 0.04}",9.081995390407302,0.5996683554533535,59
+TSLA,5m,orb,"{""or_minutes"": 30, ""stop"": ""range"", ""side"": ""both""}",-2.36277095920077,-0.02065222430058533,59
+TSLA,5m,vwap_mr,"{""entry_z"": 1.5, ""exit_z"": 0.5, ""lookback"": 20}",0.07526482934215578,-0.0003758985257259484,59
+TSLA,5m,momentum,"{""check_minutes"": 30, ""threshold"": 0.005, ""side"": ""long""}",-1.476202969374046,-0.03910227643647357,59
+TSLA,5m,ml_gbm,"{""horizon_minutes"": 60, ""margin"": 0.04}",6.945752322865537,0.6925705179614381,59

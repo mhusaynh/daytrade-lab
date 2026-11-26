@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.env
+data/*.csv
+state/
+*.pyc
+.pytest_cache/
+data/*.pkl
+.claude/
+.DS_Store
+reports/*.log
+# large, regenerable per-symbol equity curves (scripts/run_research.py, scripts/long_retest.py)
+reports/equity/*
+!reports/equity/portfolio_*
+reports/long/[A-Z]*.csv

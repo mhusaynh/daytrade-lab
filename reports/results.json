@@ -1,0 +1,74 @@
+{
+  "run_at": "2026-11-26T09:54:31.648972-05:00",
+  "universe": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AMZN",
+    "TSLA"
+  ],
+  "setups": {
+    "1h": {
+      "train": 252,
+      "test": 63
+    },
+    "5m": {
+      "train": 30,
+      "test": 10
+    }
+  },
+  "seconds": 673,
+  "risk": {
+    "starting_equity": 100000.0,
+    "max_gross_leverage": 1.0,
+    "risk_per_trade": 0.005,
+    "daily_loss_limit": 0.02,
+    "kill_switch_drawdown": 0.1,
+    "max_trades_per_day": 6,
+    "allow_short": true,
+    "no_new_entries_last_bars": 2
+  },
+  "costs_base": {
+    "commission_per_share": 0.0,
+    "min_commission": 0.0,
+    "sec_fee_rate": 2.78e-05,
+    "taf_per_share": 0.000166,
+    "taf_max": 8.3,
+    "slippage_bps": 1.0,
+    "impact_coef_bps": 10.0,
+    "spread_multiplier": 1.0,
+    "half_spread_bps": {
+      "SPY": 0.5,
+      "QQQ": 0.5,
+      "IWM": 1.0,
+      "AAPL": 1.0,
+      "MSFT": 1.0,
+      "NVDA": 1.0,
+      "AMZN": 1.0,
+      "TSLA": 1.5
+    }
+  },
+  "costs_stressed": {
+    "commission_per_share": 0.005,
+    "min_commission": 1.0,
+    "sec_fee_rate": 2.78e-05,
+    "taf_per_share": 0.000166,
+    "taf_max": 8.3,
+    "slippage_bps": 3.0,
+    "impact_coef_bps": 10.0,
+    "spread_multiplier": 2.0,
+    "half_spread_bps": {
+      "SPY": 0.5,
+      "QQQ": 0.5,
+      "IWM": 1.0,
+      "AAPL": 1.0,
+      "MSFT": 1.0,
+      "NVDA": 1.0,
+      "AMZN": 1.0,
+      "TSLA": 1.5
+    }
+  }
+}
