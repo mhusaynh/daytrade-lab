@@ -1,0 +1,22 @@
+# Presentation only. Green-bar ledger theme, light and dark (follows the system setting).
+[theme]
+font = "Archivo:https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap"
+headingFont = "Zilla Slab:https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&display=swap"
+baseRadius = "3px"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#0b6b4f"
+backgroundColor = "#f5f9f6"
+secondaryBackgroundColor = "#e6f1ea"
+textColor = "#14302a"
+borderColor = "#c3d6cb"
+dataframeHeaderBackgroundColor = "#e6f1ea"
+
+[theme.dark]
+primaryColor = "#6fcfa4"
+backgroundColor = "#13251f"
+secondaryBackgroundColor = "#1b3129"
+textColor = "#e8f2ec"
+borderColor = "#34503f"
+dataframeHeaderBackgroundColor = "#1b3129"
