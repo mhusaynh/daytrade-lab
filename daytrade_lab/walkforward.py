@@ -24,11 +24,13 @@ class Fold:
     test_days: list
 
 
-def make_folds(df: pd.DataFrame, train: int, test: int) -> list[Fold]:
+def make_folds(df: pd.DataFrame, train: int, test: int, gap: int = 0) -> list[Fold]:
+    """Rolling folds. `gap` trading days are left out between the end of training and the start
+    of testing (purge/embargo), so no training label or feature window overlaps the test window."""
     days = sorted(set(df.index.date))
-    folds, i = [], train
+    folds, i = [], train + gap
     while i + test <= len(days) or (i < len(days) and len(days) - i >= max(5, test // 2)):
-        folds.append(Fold(days[i - train:i], days[i:i + test]))
+        folds.append(Fold(days[i - gap - train:i - gap], days[i:i + test]))
         i += test
     return folds
 
@@ -45,10 +47,11 @@ def _score(res: BacktestResult) -> float:
 
 
 def walk_forward(df: pd.DataFrame, symbol: str, strat_cls, bar_minutes: int, train: int, test: int,
-                 costs: CostModel | None = None, risk: RiskConfig | None = None, warmup_days: int = 10):
+                 costs: CostModel | None = None, risk: RiskConfig | None = None, warmup_days: int = 10,
+                 gap: int = 0):
     costs = costs or CostModel()
     risk = risk or RiskConfig()
-    folds = make_folds(df, train, test)
+    folds = make_folds(df, train, test, gap)
     equity = risk.starting_equity
     parts, fills, trades, events = [], [], [], []
     fees = spread = notional = 0.0
@@ -67,7 +70,9 @@ def walk_forward(df: pd.DataFrame, symbol: str, strat_cls, bar_minutes: int, tra
         is_scores.append(best_s)
         s = strat_cls(**best)
         s.fit(tr, bar_minutes)
-        te = _slice(df, f.train_days[-warmup_days:] + f.test_days)
+        all_days = sorted(set(df.index.date))
+        k = all_days.index(f.test_days[0])
+        te = _slice(df, all_days[max(0, k - warmup_days):k] + f.test_days)   # warm-up = days just before the test
         start_ts = _slice(df, f.test_days[:1]).index[0]
         r = run_backtest(te, symbol, s, bar_minutes, costs, risk, trade_start=start_ts, start_equity=equity)
         equity = r.equity.iloc[-1]

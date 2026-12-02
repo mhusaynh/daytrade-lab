@@ -73,3 +73,44 @@ ax.legend(frameon=False, fontsize=8)
 fig.tight_layout()
 fig.savefig(OUT / "overfitting_gap.png")
 print("wrote", [p.name for p in OUT.glob("*.png")])
+
+# 4) Round 4: break-even cost multiple (how many times today's costs the edge could absorb)
+e = pd.read_csv(R / "round4" / "edge_survival.csv")
+al = pd.read_csv(R / "round4" / "alpha.csv")
+rows = []
+pick_intraday = {"orb (5m)": "ORB, 5m", "orb_filtered (5m)": "ORB + filter, 5m", "momentum (5m)": "Momentum, 5m",
+                 "ml_gbm (1h), gap 5d": "ML (purged), 1h", "ml_costaware (1h)": "Low-turnover ML, 1h",
+                 "vwap_mr (1h)": "VWAP reversion, 1h"}
+for k, lab in pick_intraday.items():
+    r = e[e.strategy == k].iloc[0]
+    rows.append((lab, max(0.0, r.gross_yr) / r.cost_yr, "intraday"))
+pick_daily = {"Overnight only (SPY)": "Overnight only", "ML daily, purged, min hold 1d": "ML daily, min hold 1d",
+              "ML daily, purged (gap 12d), min hold 5d": "ML daily, min hold 5d",
+              "ML daily, purged, min hold 20d": "ML daily, min hold 20d", "Donchian 20/10, min hold 5d": "Donchian breakout",
+              "RSI(2) mean reversion": "RSI(2) reversion", "Trend: SPY > 200d SMA": "SPY 200-day trend",
+              "GTAA-5 trend (multi-asset)": "GTAA-5 trend"}
+for k, lab in pick_daily.items():
+    r = al[al.strategy == k].iloc[0]
+    rows.append((lab, max(0.0, r.alpha_gross_yr) / r.cost_yr, "multi-day"))
+df = pd.DataFrame(rows, columns=["label", "x", "kind"]).sort_values("x")
+fig, ax = plt.subplots(figsize=(8, 5.6), dpi=150)
+cap = 12
+colors = ["#c2410c" if v < 1 else ("#ca8a04" if v < 2 else "#16a34a") for v in df.x]
+ax.barh(df.label, df.x.clip(upper=cap), color=colors)
+for i, v in enumerate(df.x):
+    ax.text(min(v, cap) + 0.15, i, f"{v:.1f}x" if v < 100 else ">100x", va="center", fontsize=8)
+ax.axvline(1, color="black", lw=1)
+ax.axvline(2, color="black", lw=1, ls="--")
+ax.text(1.05, -0.9, "1x", fontsize=7.5)
+ax.text(2.05, -0.9, "2x", fontsize=7.5)
+ax.set_ylim(-1.2, len(df) - 0.4)
+ax.set_xlim(0, cap + 1.5)
+ax.set_xlabel("Break-even cost multiple = gross edge ÷ trading costs\n(1x = today's costs; higher = more robust)")
+ax.set_title("How much of each edge survives trading costs?", loc="left", fontsize=11)
+ax.text(0, -0.2, "Intraday: gross P&L vs costs. Multi-day: market-adjusted gross alpha (excess of cash) vs costs. "
+        "Bars capped at 12x.\nSurviving costs is necessary, not sufficient: no multi-day alpha here is statistically "
+        "significant (all |t| < 1.6).", transform=ax.transAxes, fontsize=7.5, color="#555", va="top")
+ax.grid(axis="y", visible=False)
+fig.tight_layout()
+fig.savefig(OUT / "edge_survival.png")
+print("wrote edge_survival.png")

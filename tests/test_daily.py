@@ -38,3 +38,25 @@ def test_trade_timing_and_costs(px):
     # day 11: no overnight exposure, only the session return
     c, o = px["close"]["SPY"], px["open"]["SPY"]
     assert out["ret"].iloc[11] == pytest.approx(c.iloc[11] / o.iloc[11] - 1 - out["cost"].iloc[11])
+
+
+def test_min_hold_enforced():
+    idx = pd.date_range("2020-01-01", periods=12, freq="B")
+    enter = pd.Series([0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], index=idx).astype(bool)
+    stay = pd.Series(False, index=idx)
+    pos = D.apply_min_hold(enter, stay, 3)
+    assert pos.tolist() == [0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0]
+
+
+def test_donchian_no_lookahead(px):
+    full = D.w_donchian(px)
+    cut = "2016-08-31"
+    part = D.w_donchian({k: v.loc[:cut] for k, v in px.items()})
+    pd.testing.assert_frame_equal(full.loc[:cut], part, check_freq=False)
+
+
+def test_daily_labels_align_with_execution(px):
+    y = D.daily_labels(px, "SPY", 5)
+    o = px["open"]["SPY"]
+    t = 300
+    assert y.iloc[t] == pytest.approx(o.iloc[t + 6] / o.iloc[t + 1] - 1)

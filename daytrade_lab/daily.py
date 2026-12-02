@@ -202,3 +202,107 @@ def overnight_only(px, sym="SPY", costs: DailyCosts | None = None) -> pd.DataFra
     cost = pd.Series(2 * costs.per_side_bps(sym) / 1e4 + costs.sec_fee_bps / 1e4, index=c.index)
     cost.iloc[0] = 0.0
     return pd.DataFrame({"ret": gap - cost, "turnover": 2.0, "cost": cost, "exposure_risky": 1.0})
+
+
+# ----------------------------------------------------------------------------------------
+# Round 4: turnover as a design constraint (minimum holding period) + purged ML
+# ----------------------------------------------------------------------------------------
+ASSETS7 = ("SPY", "QQQ", "IWM", "EFA", "EEM", "TLT", "GLD")
+
+
+def apply_min_hold(enter: pd.Series, stay: pd.Series, min_hold: int) -> pd.Series:
+    """0/1 position: enter when `enter`, then hold at least `min_hold` days; after that keep
+    holding while `stay` is true. Uses only values up to each day (a simple forward loop)."""
+    e, s = enter.fillna(False).values, stay.fillna(False).values
+    pos = np.zeros(len(e))
+    held = 0
+    for i in range(len(e)):
+        prev = pos[i - 1] if i else 0.0
+        if prev == 0:
+            pos[i] = 1.0 if e[i] else 0.0
+            held = 1 if e[i] else 0
+        else:
+            held += 1
+            pos[i] = 1.0 if (held <= min_hold or s[i]) else 0.0
+            if pos[i] == 0:
+                held = 0
+    return pd.Series(pos, index=enter.index)
+
+
+def w_donchian(px, assets=ASSETS7, entry=20, exit_=10, min_hold=5):
+    """Turtle-style breakout per asset: enter on a close above the prior 20-day high, exit on a
+    close below the prior 10-day low, never before `min_hold` days. Equal weight, idle in cash."""
+    c, h, l = px["close"], px["high"], px["low"]
+    cols = list(assets) + [CASH]
+    W = pd.DataFrame(0.0, index=c.index, columns=cols)
+    for a in assets:
+        hi = h[a].shift(1).rolling(entry).max()
+        lo = l[a].shift(1).rolling(exit_).min()
+        pos = apply_min_hold(c[a] > hi, ~(c[a] < lo), min_hold)
+        pos[c[a].isna()] = 0.0
+        W[a] = pos / len(assets)
+    W[CASH] = 1 - W[list(assets)].sum(axis=1)
+    return W
+
+
+def daily_features(px, a: str) -> pd.DataFrame:
+    c = px["close"][a]
+    lc = np.log(c)
+    spy = np.log(px["close"]["SPY"])
+    return pd.DataFrame({
+        "r1": lc.diff(), "r5": lc.diff(5), "r20": lc.diff(20), "r60": lc.diff(60), "r120": lc.diff(120),
+        "vol20": lc.diff().rolling(20).std(), "vol60": lc.diff().rolling(60).std(),
+        "d_sma50": c / c.rolling(50).mean() - 1, "d_sma200": c / c.rolling(200).mean() - 1,
+        "rsi14": rsi(c, 14), "spy_r20": spy.diff(20), "spy_d200": px["close"]["SPY"] / px["close"]["SPY"].rolling(200).mean() - 1,
+    })
+
+
+def daily_labels(px, a: str, h: int) -> pd.Series:
+    """Return earned by a trade decided at close t: from open t+1 to open t+1+h (matches execution)."""
+    o = px["open"][a]
+    return o.shift(-(1 + h)) / o.shift(-1) - 1
+
+
+def w_ml_daily(px, assets=ASSETS7, horizon=5, train_days=756, test_days=126, gap=None, margin=0.03, min_hold=None,
+               seed=0, return_info=False):
+    """Pooled gradient-boosting classifier predicting the sign of the next `horizon`-day return,
+    trained walk-forward. `gap` (purge + embargo) drops the last training rows whose labels would
+    overlap the test window; gap=0 is the naive (leaky) split, kept for comparison.
+    Trading: long when P(up) > 0.5 + margin, hold at least `min_hold` days (default = horizon),
+    then stay while P(up) > 0.5. Long-only, equal weight, idle money in cash (SHY)."""
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    gap = horizon + 2 + 5 if gap is None else gap
+    min_hold = horizon if min_hold is None else min_hold
+    idx = px["close"].index
+    X = {a: daily_features(px, a) for a in assets}
+    Y = {a: daily_labels(px, a, horizon) for a in assets}
+    P = pd.DataFrame(np.nan, index=idx, columns=list(assets))
+    starts = range(train_days + gap + 200, len(idx), test_days)
+    for s in starts:
+        tr = slice(s - gap - train_days, s - gap)
+        Xs, ys = [], []
+        for a in assets:
+            xa, ya = X[a].iloc[tr], Y[a].iloc[tr]
+            ok = xa.notna().all(axis=1) & ya.notna()
+            Xs.append(xa[ok]); ys.append((ya[ok] > 0).astype(int))
+        Xt, yt = pd.concat(Xs), pd.concat(ys)
+        if len(Xt) < 500:
+            continue
+        m = HistGradientBoostingClassifier(max_depth=3, max_iter=200, learning_rate=0.05, min_samples_leaf=100,
+                                           l2_regularization=1.0, random_state=seed).fit(Xt.values, yt.values)
+        te = slice(s, min(s + test_days, len(idx)))
+        for a in assets:
+            xa = X[a].iloc[te]
+            ok = xa.notna().all(axis=1)
+            if ok.any():
+                P.loc[xa.index[ok], a] = m.predict_proba(xa[ok].values)[:, 1]
+    cols = list(assets) + [CASH]
+    W = pd.DataFrame(0.0, index=idx, columns=cols)
+    for a in assets:
+        pa = P[a]
+        pos = apply_min_hold(pa > 0.5 + margin, pa > 0.5, min_hold)
+        pos[pa.isna()] = 0.0
+        W[a] = pos / len(assets)
+    W[CASH] = 1 - W[list(assets)].sum(axis=1)
+    first = idx[starts[0]] if len(starts) else idx[-1]
+    return (W, P, first) if return_info else W

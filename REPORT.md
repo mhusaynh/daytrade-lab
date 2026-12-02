@@ -3,6 +3,8 @@
 **Bottom line: none of the four intraday strategies beat buy-and-hold out-of-sample after costs.** Round 2 (below)
 tested seven more ideas. The best, a 200-day trend filter, made +8.1% a year against +10.7% for buy-and-hold, with less than half the drawdown. Round 3 re-tested day trading on about 5 years of 5-minute
 data (out-of-sample Jan 2022 – Nov 2026). Every intraday strategy lost money: the filtered breakout made −0.7% a year, while buy-and-hold made +17.1% a year.
+Round 4 (below) measured how much of each edge survives costs. Every intraday strategy's gross edge is smaller than its
+costs (break-even cost multiple 0.2–0.7×), and no multi-day edge is statistically significant once market exposure is removed.
 On the main test (1-hour bars, 471 out-of-sample trading days, 8 US stocks/ETFs, Jan 2025–Nov 2026),
 every strategy lost money net of costs. Buy-and-hold on the same days made about +21%. Under
 stressed costs every strategy lost money on every symbol. This matches the general evidence on
@@ -69,6 +71,96 @@ Nothing in this report is investment advice.
 * A deflated Sharpe ratio or White's Reality Check, to measure data-mining bias formally.
 * Paper trade the least-bad candidate for several weeks and compare paper fills against backtest
   assumptions (slippage audit). That comparison is the real test of the cost model.
+
+## Round 4: turnover as a design limit, purged ML, and edge survival (2 Dec 2026)
+
+`scripts/round4.py` writes `reports/round4/`, and `--alpha` adds the market-adjusted analysis.
+This round follows three audit suggestions:
+- **Make turnover a design limit.** Strategies get a minimum holding period, so a model is never
+  rewarded just for trading often.
+- **Purged walk-forward for ML.** A gap is left between training and test windows, so no training
+  label overlaps the test period.
+- **Measure how much gross edge survives higher costs,** reported as a **break-even cost multiple**:
+  gross edge ÷ trading costs, assuming the same trades with costs scaled. Below 1× means the edge
+  doesn't even cover today's costs; at least 2× means it survives doubled costs.
+
+### A) Minimum holding period on daily bars (7 ETFs, out-of-sample Nov 2008 – Nov 2026, 18 years)
+
+The ML model is a pooled gradient-boosting model predicting the 5-day return. Training is
+walk-forward (3 years train, 6 months test) with a **12-day purge/embargo gap**. It goes long when
+P(up) > 53%, and it's long-only with idle money in cash (SHY).
+
+| Strategy | CAGR | Sharpe | Max DD | Turnover/yr | CAGR at 2× costs |
+|---|---|---|---|---|---|
+| *SPY buy & hold* | *+13.6%* | *0.78* | *−33.7%* | *0* | *+13.6%* |
+| *Equal-weight 7-ETF buy & hold* | *+10.6%* | *0.76* | *−26.8%* | *0* | *+10.6%* |
+| ML daily, **min hold 1 day** | +5.6% | 0.58 | −22.9% | 58× | +4.3% |
+| ML daily, **min hold 5 days** | +7.0% | 0.68 | −22.8% | 44× | +6.0% |
+| ML daily, **min hold 20 days** | **+8.7%** | **0.76** | −24.3% | 24× | +8.1% |
+| Donchian 20/10 breakout, min hold 5 days | +4.7% | 0.66 | −17.9% | 18× | +4.3% |
+
+**The minimum hold works as intended.** Forcing the same ML model to hold longer cut turnover from 58×
+to 24× a year and raised the return from +5.6% to +8.7% (Sharpe 0.58 → 0.76). Most of the gain is
+simply fewer trades. Even the best version still trails buy & hold.
+
+### B) Does the purge gap matter?
+
+| Model | Without gap (leaky) | With purge gap |
+|---|---|---|
+| ML daily (5-day labels, min hold 5 days) | +7.4%/yr, Sharpe 0.70 | +7.0%/yr, Sharpe 0.68 (12-day gap) |
+| ML intraday (1h bars, 8 symbols) | −10.6%/yr, Sharpe −2.38 | −10.1%/yr, Sharpe −2.34 (5-day gap) |
+
+As expected, the leaky split flatters the daily model, though only slightly (+0.4%/yr), because its
+labels overlap the test window by just a few days. The intraday model barely changes, because its
+labels never cross into the next day. It still loses about 10% a year either way, so leakage wasn't
+what made it fail.
+
+### C) Edge survival: is there any edge to survive?
+
+For the multi-day strategies, raw gross return mostly comes from simply being invested in the
+market. So each strategy's daily returns, **in excess of cash**, are regressed on its benchmark's,
+and the leftover intercept (**alpha**) is the real edge.
+
+| Strategy | Gross alpha/yr | Costs/yr | **Break-even cost multiple** | Net alpha/yr | t-stat (net) |
+|---|---|---|---|---|---|
+| GTAA-5 trend | +1.7% | 0.07% | **23.9×** | +1.6% | 1.03 |
+| SPY 200-day trend | +2.9% | 0.22% | **13.3×** | +2.7% | 1.29 |
+| RSI(2) reversion | +2.2% | 0.62% | **3.5×** | +1.6% | 1.13 |
+| Donchian breakout (min hold 5d) | +1.2% | 0.37% | **3.3×** | +0.9% | 0.60 |
+| ML daily, min hold 20d | +1.3% | 0.51% | **2.5×** | +0.7% | 0.55 |
+| ML daily, min hold 5d | +0.9% | 0.90% | **1.0×** | +0.0% | 0.02 |
+| ML daily, min hold 1d | +0.4% | 1.20% | **0.3×** | −0.9% | −0.56 |
+| Overnight only | +2.4% | 8.27% | **0.3×** | −5.9% | −2.95 |
+
+Intraday strategies have little market exposure, so their gross P&L is used directly:
+
+| Intraday strategy | Gross/yr | Costs/yr | **Break-even cost multiple** |
+|---|---|---|---|
+| ORB, 5m (4.8 yrs) | +1.7% | 5.0% | **0.34×** |
+| ORB + gap/volume filter, 5m | +0.2% | 1.0% | **0.24×** |
+| Momentum, 5m | +0.9% | 5.1% | **0.18×** |
+| ML (purged), 1h | +3.7% | 12.6% | **0.29×** |
+| Low-turnover ML, 1h | +6.3% | 8.6% | **0.73×** |
+| VWAP reversion, 1h | −5.2% | 2.0% | **0** (no gross edge) |
+
+![Edge survival](docs/edge_survival.png)
+
+**Findings**
+
+1. **Every intraday strategy has a break-even cost multiple below 1×.** Their gross edge doesn't even
+   cover today's costs, let alone doubled costs. That's the clearest single explanation of why the
+   day-trading bot can't be profitable here.
+2. **Slow strategies keep their edges after costs** (trend 13×, GTAA 24×), but those edges are small and
+   **not statistically significant**. No multi-day net alpha has |t| above 1.3, compared with roughly 3
+   needed after about 22 tests. Surviving costs is necessary but not sufficient.
+3. **Turnover is the controllable lever.** Within a single model, the break-even multiple went from
+   0.3× (min hold 1 day) to 1.0× (5 days) to 2.5× (20 days).
+4. **Purging is good hygiene but changed little here.** The losses came from costs, not leakage.
+
+**Conclusion after four rounds:** across 13 strategy ideas and 22 portfolio-level tests, none shows a
+statistically reliable edge after costs. The intraday edges are smaller than their costs. The slower
+strategies survive costs but mostly by holding the market less, and they don't beat buy & hold. Not
+investment advice.
 
 ## Round 3: day trading re-tested on 5 years of 5-minute data (26 Nov 2026)
 

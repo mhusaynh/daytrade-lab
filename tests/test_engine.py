@@ -195,3 +195,12 @@ def test_live_runner_matches_backtest(tmp_path):
     bt_fills = [(str(f.ts), f.qty, round(f.price, 6)) for f in bt.fills if f.reason != "end"]
     assert len(bt_fills) > 5
     assert live_fills == bt_fills
+
+
+def test_purged_folds_leave_gap():
+    from daytrade_lab.walkforward import make_folds
+    df = synthetic(days=60)
+    days = sorted(set(df.index.date))
+    for f in make_folds(df, 20, 10, gap=5):
+        assert days.index(f.test_days[0]) - days.index(f.train_days[-1]) == 6   # 5 skipped days in between
+    assert [f.test_days for f in make_folds(df, 20, 10)] == [f.test_days for f in make_folds(df, 20, 10, gap=0)]
