@@ -98,6 +98,11 @@ python scripts/paper_trade.py --strategy orb_filtered --symbol SPY --broker loca
 python scripts/paper_trade.py --strategy orb_filtered --symbol SPY --broker alpaca_paper
 ```
 
+**Fill audit.** On Alpaca, every order logs the IEX bid/ask at submission and the actual fill, so
+`python scripts/fill_audit.py` can compare real execution cost with the backtest's cost model.
+`--until-close` waits for the open, trades one session and exits. `scripts/paper_schedule.sh install`
+optionally runs that every weekday via launchd (`uninstall` removes it).
+
 `paper=True` is hard-coded. The broker also refuses to start unless the endpoint is
 `paper-api.alpaca.markets` and the account number is a `PA…` paper account. There is no live-trading
 code path.

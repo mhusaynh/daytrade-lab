@@ -40,6 +40,8 @@ if __name__ == "__main__":
     ap.add_argument("--broker", default="localsim", choices=["localsim", "alpaca_paper"])
     ap.add_argument("--replay-days", type=int, default=0, help="offline replay of the last N cached days")
     ap.add_argument("--poll", type=int, default=20)
+    ap.add_argument("--until-close", action="store_true", help="wait for the open, trade one session, then exit")
+    ap.add_argument("--check", action="store_true", help="connect, load data, warm up, then exit (no orders)")
     a = ap.parse_args()
 
     cls = ALL[a.strategy]
@@ -64,9 +66,19 @@ if __name__ == "__main__":
               f"position {broker.position(a.symbol)}")
         sys.exit(0)
 
-    broker = AlpacaPaperBroker() if a.broker == "alpaca_paper" else LocalSimBroker()
-    hist = history_for(a.symbol, a.interval, 40)
+    if a.broker == "alpaca_paper":
+        from daytrade_lab.live.runner import alpaca_feed
+        broker = AlpacaPaperBroker()
+        feed = alpaca_feed(a.symbol, a.interval)
+        hist = feed()   # warm up on ALL completed bars; only bars that arrive while running are traded
+    else:
+        broker, feed = LocalSimBroker(), None
+        hist = history_for(a.symbol, a.interval, 40)
     strat.fit(hist, 5)
+    if a.check:
+        print(f"check OK: broker={broker.name} equity={broker.equity():,.0f} position={broker.position(a.symbol)} "
+              f"warm-up bars={len(hist)} last bar={hist.index[-1]}")
+        sys.exit(0)
     r = PaperRunner(a.symbol, strat, a.interval, broker, mode="live")
-    r.warmup(hist.iloc[-200:])
-    r.run_live(a.poll)
+    r.warmup(hist)
+    r.run_live(a.poll, feed=feed, until_close=a.until_close)

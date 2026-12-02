@@ -204,3 +204,59 @@ def test_purged_folds_leave_gap():
     for f in make_folds(df, 20, 10, gap=5):
         assert days.index(f.test_days[0]) - days.index(f.train_days[-1]) == 6   # 5 skipped days in between
     assert [f.test_days for f in make_folds(df, 20, 10)] == [f.test_days for f in make_folds(df, 20, 10, gap=0)]
+
+
+def test_alpaca_style_session_loop(tmp_path):
+    """Waits for the open, trades only while open, records a fill audit per order, exits after
+    the close, and sends nothing while the market is closed."""
+    from daytrade_lab.live.brokers import LocalSimBroker, OrderRecord
+    from daytrade_lab.live.runner import Log, PaperRunner
+
+    df = synthetic(days=6)
+    days = sorted(set(df.index.date))
+    warm = df[pd.Index(df.index.date).isin(days[:2])]
+    live = df[pd.Index(df.index.date).isin(days[2:3])]
+
+    class FakeAlpaca(LocalSimBroker):
+        name = "fake_alpaca"
+        def __init__(self):
+            super().__init__()
+            self.clock = iter([False, True] + [True] * 200)   # closed at first, then open
+            self.is_open, self.sent, self.last_audit = False, [], []
+        def clock_open(self):
+            return self.is_open
+        def tick(self):
+            self.is_open = next(self.clock)
+        def submit(self, ts, symbol, qty, ref_volume, reason):
+            assert self.is_open, "order sent while market closed"
+            self.sent.append(qty)
+            self.last_audit = [dict(symbol=symbol, qty=qty, submitted_at=str(ts), quote_bid=1.0, quote_ask=1.01,
+                                    filled_at=str(ts), fill_price=100.0, status="filled", broker_id="x")]
+            return super().submit(ts, symbol, qty, ref_volume, reason)
+
+    br = FakeAlpaca()
+    r = PaperRunner("X", ALL["orb"](or_minutes=30, stop="range", side="both"), "5m", br, "live",
+                    risk=RiskConfig(), log=Log(tmp_path / "p.db"))
+    r.warmup(warm)
+    state = {"n": 0}
+
+    def feed():
+        br.tick()
+        state["n"] += 1
+        n = 6 * state["n"]
+        if n >= len(live):
+            br.is_open = False          # session over -> loop should exit by itself
+            br.clock = iter([False] * 10)
+        return pd.concat([warm, live.iloc[:n]])
+
+    import time as _t
+    sleep = _t.sleep
+    _t.sleep = lambda s: br.tick()      # waiting-for-open polls advance the fake clock
+    try:
+        r.run_live(poll_seconds=0, feed=feed, until_close=True)
+    finally:
+        _t.sleep = sleep
+    con = r.log.c
+    assert con.execute("select count(*) from events where kind='stop'").fetchone()[0] == 1
+    n_audit = con.execute("select count(*) from fill_audit").fetchone()[0]
+    assert n_audit == len(br.sent) and n_audit > 0

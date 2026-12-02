@@ -10,6 +10,12 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+import pandas as pd
+
+
+def pd_now():
+    return pd.Timestamp.now(tz="America/New_York")
+
 from ..config import CostModel
 from ..execution import simulate_fill
 
@@ -82,6 +88,9 @@ class AlpacaPaperBroker:
         if not str(acct.account_number).upper().startswith("PA"):
             raise SystemExit("Refusing to trade: account does not look like a paper account.")
         self.account_number = acct.account_number
+        from alpaca.data.historical import StockHistoricalDataClient
+        self.data = StockHistoricalDataClient(key, secret)
+        self.last_audit: list[dict] = []
 
     def on_bar(self, bar) -> list[OrderRecord]:
         return []
@@ -98,14 +107,46 @@ class AlpacaPaperBroker:
     def clock_open(self) -> bool:
         return bool(self.client.get_clock().is_open)
 
-    def submit(self, ts, symbol: str, qty: int, ref_volume: float, reason: str) -> OrderRecord:
+    def _quote(self, symbol: str):
+        """Latest IEX bid/ask at submission time (for the fill audit). Never raises."""
+        try:
+            from alpaca.data.enums import DataFeed
+            from alpaca.data.requests import StockLatestQuoteRequest
+            q = self.data.get_stock_latest_quote(StockLatestQuoteRequest(symbol_or_symbols=symbol, feed=DataFeed.IEX))[symbol]
+            return float(q.bid_price), float(q.ask_price)
+        except Exception:
+            return None, None
+
+    def _send(self, symbol: str, qty: int):
+        import time as _t
         from alpaca.trading.enums import OrderSide, TimeInForce
         from alpaca.trading.requests import MarketOrderRequest
 
-        req = MarketOrderRequest(symbol=symbol, qty=abs(qty), side=OrderSide.BUY if qty > 0 else OrderSide.SELL,
-                                 time_in_force=TimeInForce.DAY)
-        o = self.client.submit_order(req)
-        return OrderRecord(ts, symbol, qty, str(o.status), reason=reason, broker_id=str(o.id))
+        bid, ask = self._quote(symbol)
+        sent = pd_now()
+        o = self.client.submit_order(MarketOrderRequest(
+            symbol=symbol, qty=abs(qty), side=OrderSide.BUY if qty > 0 else OrderSide.SELL, time_in_force=TimeInForce.DAY))
+        for _ in range(30):                        # wait up to ~15 s for the paper fill
+            o = self.client.get_order_by_id(o.id)
+            if str(o.status).lower().endswith(("filled", "canceled", "rejected", "expired")):
+                break
+            _t.sleep(0.5)
+        fill = float(o.filled_avg_price) if o.filled_avg_price is not None else None
+        return o, dict(symbol=symbol, qty=qty, submitted_at=str(sent), quote_bid=bid, quote_ask=ask,
+                       filled_at=str(o.filled_at) if o.filled_at else None, fill_price=fill,
+                       status=str(o.status), broker_id=str(o.id))
+
+    def submit(self, ts, symbol: str, qty: int, ref_volume: float, reason: str) -> OrderRecord:
+        """Market order. A position flip (long -> short or back) is sent as two orders."""
+        pos = self.position(symbol)
+        legs = [qty] if (pos == 0 or (pos > 0) == (pos + qty > 0) or pos + qty == 0) else [-pos, qty + pos]
+        self.last_audit = []
+        last = None
+        for q in legs:
+            last, audit = self._send(symbol, q)
+            self.last_audit.append(audit)
+        price = self.last_audit[-1]["fill_price"]
+        return OrderRecord(ts, symbol, qty, str(last.status), price, 0.0, reason, str(last.id))
 
     def flatten(self, symbol: str) -> None:
         try:
