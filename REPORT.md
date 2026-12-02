@@ -1,10 +1,14 @@
 # Results report: daytrade-lab
 
 **Bottom line: none of the four intraday strategies beat buy-and-hold out-of-sample after costs.** Round 2 (below)
-tested seven more ideas. The best, a 200-day trend filter, made +8.1% a year against +10.7% for buy-and-hold, with less than half the drawdown. Round 3 re-tested day trading on about 5 years of 5-minute
-data (out-of-sample Jan 2022 – Nov 2026). Every intraday strategy lost money: the filtered breakout made −0.7% a year, while buy-and-hold made +17.1% a year.
-Round 4 (below) measured how much of each edge survives costs. Every intraday strategy's gross edge is smaller than its
-costs (break-even cost multiple 0.2–0.7×), and no multi-day edge is statistically significant once market exposure is removed.
+tested seven more ideas. The best, a 200-day trend filter, made +8.0% a year against +10.7% for buy-and-hold, with less than half the drawdown. Round 3 re-tested day trading on about 5 years of 5-minute
+data (out-of-sample Jan 2022 – Oct 2026, one symbol to Nov). Every intraday strategy lost money: the filtered breakout made −0.7% a year, while buy-and-hold made +17.1% a year.
+Round 4 (below) measured how much of each edge survives costs. No intraday edge survives doubled
+costs, and only one covers today's costs (filtered breakout on 1h bars, 1.3×, which did not hold up on the longer 5m test). No
+multi-day strategy has a statistically significant positive alpha once market exposure is removed.
+
+_Corrected on 2 Dec 2026: see [Corrections](#corrections-2-dec-2026)._
+
 On the main test (1-hour bars, 471 out-of-sample trading days, 8 US stocks/ETFs, Jan 2025–Nov 2026),
 every strategy lost money net of costs. Buy-and-hold on the same days made about +21%. Under
 stressed costs every strategy lost money on every symbol. This matches the general evidence on
@@ -37,7 +41,7 @@ Nothing in this report is investment advice.
    (−1.1%), momentum (−2.0%) and ML (−1.1%). Costs then took 3.8%, 9.3% and 21.6% of capital. There
    is no edge before costs, so even cheap execution cannot rescue these strategies. The higher the
    turnover, the bigger the loss: the ML strategy turned over 2.5× its equity per day.
-2. **The ML model shows classic overfitting.** Choosing settings on all the data gives an in-sample
+2. **The ML model shows classic overfitting.** Training and testing on the same data gives an in-sample
    Sharpe of **4.6** (1h) and **7.7** (5m). Walk-forward out-of-sample Sharpe is **−1.2** and **−5.0**.
    Results like the in-sample ones are what most backtests posted online report.
 3. **VWAP mean reversion** lost money even before costs (gross −8.9%). Fading moves away from VWAP
@@ -100,8 +104,10 @@ P(up) > 53%, and it's long-only with idle money in cash (SHY).
 | Donchian 20/10 breakout, min hold 5 days | +4.7% | 0.66 | −17.9% | 18× | +4.3% |
 
 **The minimum hold works as intended.** Forcing the same ML model to hold longer cut turnover from 58×
-to 24× a year and raised the return from +5.6% to +8.7% (Sharpe 0.58 → 0.76). Most of the gain is
-simply fewer trades. Even the best version still trails buy & hold.
+to 24× a year and raised the return from +5.6% to +8.7% (Sharpe 0.58 → 0.76). Only about
+0.7 points of that 3.1-point gain is saved costs. The longer hold also kept the model invested more of the
+time (61% → 80%), and after removing market exposure its net alpha went from −0.9% to +0.7% a year, neither
+significant. Even the best version still trails buy & hold.
 
 ### B) Does the purge gap matter?
 
@@ -131,6 +137,7 @@ and the leftover intercept (**alpha**) is the real edge.
 | ML daily, min hold 5d | +0.9% | 0.90% | **1.0×** | +0.0% | 0.02 |
 | ML daily, min hold 1d | +0.4% | 1.20% | **0.3×** | −0.9% | −0.56 |
 | Overnight only | +2.4% | 8.27% | **0.3×** | −5.9% | −2.95 |
+| Dual momentum | −0.2% | 0.08% | **0** (no gross alpha) | −0.3% | −0.12 |
 
 Intraday strategies have little market exposure, so their gross P&L is used directly:
 
@@ -141,25 +148,31 @@ Intraday strategies have little market exposure, so their gross P&L is used dire
 | Momentum, 5m | +0.9% | 5.1% | **0.18×** |
 | ML (purged), 1h | +3.7% | 12.6% | **0.29×** |
 | Low-turnover ML, 1h | +6.3% | 8.6% | **0.73×** |
+| ORB + gap/volume filter, 1h (1.9 yrs) | +0.5% | 0.4% | **1.30×** |
+| ORB, 1h | −0.4% | 2.5% | **0** (no gross edge) |
+| Momentum, 1h | −0.4% | 5.1% | **0** (no gross edge) |
 | VWAP reversion, 1h | −5.2% | 2.0% | **0** (no gross edge) |
 
 ![Edge survival](docs/edge_survival.png)
 
 **Findings**
 
-1. **Every intraday strategy has a break-even cost multiple below 1×.** Their gross edge doesn't even
-   cover today's costs, let alone doubled costs. That's the clearest single explanation of why the
-   day-trading bot can't be profitable here.
-2. **Slow strategies keep their edges after costs** (trend 13×, GTAA 24×), but those edges are small and
-   **not statistically significant**. No multi-day net alpha has |t| above 1.3, compared with roughly 3
-   needed after about 22 tests. Surviving costs is necessary but not sufficient.
+1. **No intraday strategy survives doubled costs, and all but one fail at today's.** The exception is the
+   filtered breakout on 1h bars (1.30×): about +0.1% a year net over 1.9 years, with no statistical weight
+   (Sharpe 0.29). The same rule on 4.8 years of 5m bars is 0.24×. Costs are the clearest single explanation
+   of why the day-trading bot wasn't profitable here.
+2. **Several slow strategies keep their edges after costs** (trend 13×, GTAA 24×), but those edges are small
+   and **not statistically significant**. The best positive net alpha has t = 1.29, compared with roughly 3
+   needed after about 22 tests. Dual momentum has no gross alpha at all. Overnight-only is negative after
+   costs (t = −2.95, just short of that bar). Surviving costs is necessary but not sufficient.
 3. **Turnover is the controllable lever.** Within a single model, the break-even multiple went from
    0.3× (min hold 1 day) to 1.0× (5 days) to 2.5× (20 days).
 4. **Purging is good hygiene but changed little here.** The losses came from costs, not leakage.
 
 **Conclusion after four rounds:** across 13 strategy ideas and 22 portfolio-level tests, none shows a
-statistically reliable edge after costs. The intraday edges are smaller than their costs. The slower
-strategies survive costs but mostly by holding the market less, and they don't beat buy & hold. Not
+statistically reliable edge after costs. No intraday edge survives doubled costs, and only one, on a
+short sample, covers today's. Several slower strategies survive costs, but none has a significant positive
+alpha and none beat buy & hold on return. Not
 investment advice.
 
 ## Round 3: day trading re-tested on 5 years of 5-minute data (26 Nov 2026)
@@ -168,8 +181,13 @@ investment advice.
 The data is Alpaca IEX 5-minute bars from Jan 2021 to Nov 2026, split-adjusted, for 8 symbols.
 Prices match yfinance to within 1 bp. Volume is rescaled from the IEX share (2–5%) to the whole
 market, so the impact cost isn't overstated. Walk-forward: settings are chosen on the previous 252
-days, then frozen for the next 63 days (19 folds). The **out-of-sample period is Jan 2022 – Nov 2026,
-1,218 trading days**, about 4.8 years and 40× more 5-minute data than before.
+days, then frozen for the next 63 days (19 folds). The **out-of-sample period is Jan 2022 – Oct 2026
+(1,193–1,197 trading days per symbol)**, about 4.8 years and 40× more 5-minute data than before.
+
+**Coverage note.** Seven symbols end on 27–28 Oct 2026. AMZN has more incomplete days, so its windows are
+shifted (8 Feb 2022 – 25 Nov 2026). The combined portfolio below spans 1,218 days, and its last 21 are AMZN
+alone, so it misses the November 2026 sell-off for the other seven. Stopping at 27 Oct changes little:
+buy & hold +17.5% a year, ORB −3.9%, filtered ORB −0.7%, momentum −4.7%.
 
 | Strategy (equal-weight, 8 symbols) | Return per year | Total | Sharpe | t-stat | Max drawdown | Stressed-cost return per year |
 |---|---|---|---|---|---|---|
@@ -189,17 +207,17 @@ Return by calendar year (base costs):
 
 **Findings**
 
-1. **With enough data, no day-trading strategy is profitable.** All three lost money over about five
+1. **With more data, none of the three day-trading strategies was profitable.** All three lost money over about five
    years, and all three lost more with higher costs. The breakout strategy's slightly positive
    results earlier (28 days of 5m data, and 1.9 years of 1h data) did not hold up.
 2. **The filter was the least bad.** It cut losses to about −0.7% a year by trading about 80% less
    (around 200 trades per symbol instead of 800–1,000). But it lost in 3 of the 5 years and never made
    more than +0.4% in a year. The filter mainly cuts costs; it doesn't add an edge.
-3. **NVDA and TSLA showed a real effect before costs, but costs wiped it out.** Unfiltered ORB made
+3. **ORB on NVDA and TSLA was positive before costs, and costs took most of it.** Unfiltered ORB made
    +31% (NVDA) and +42% (TSLA) gross over 4.8 years. Costs of about 18–24% of capital brought that down
-   to +13% and +19% net, or about +3% a year, and under stressed costs both went negative. These were
-   also the two strongest-trending stocks of the period, so in hindsight it's partly a stock-picking
-   effect.
+   to +13% and +19% net, or about +3% a year, and under stressed costs both went negative. Neither
+   net result is significant (t = 0.8 and 0.9). Picking these two of eight is hindsight. NVDA rose 645% over
+   the period, but TSLA rose only 6%, so a strong trend doesn't explain both.
 4. **Momentum on NVDA** (+6.1% a year net) is the single best line, but it's one result out of 24,
    isn't statistically significant (t = 0.91), and turns negative under stressed costs.
 5. **The opportunity cost is large.** Buy & hold made +115% in the same period. Any day-trading
@@ -221,27 +239,27 @@ bars with the same walk-forward as round 1. All figures are net of costs. Idle c
 |---|---|---|---|---|---|---|
 | *SPY buy & hold (baseline)* | ***+10.7%*** | *0.63* | *−55.2%* | *+10.7%* | *+7.2%* | *+14.1%* |
 | *60/40 SPY/bonds (baseline)* | *+8.3%* | ***0.77*** | *−31.4%* | *+8.3%* | *+7.3%* | *+9.2%* |
-| **Trend: hold SPY only above its 200-day average** | **+8.1%** | 0.72 | −24.5% | +7.6% | +5.8% | +10.2% |
+| **Trend: hold SPY only above its 200-day average** | **+8.0%** | 0.72 | −24.5% | +7.6% | +5.8% | +10.2% |
 | GTAA-5 multi-asset trend | +6.2% | 0.71 | **−14.1%** | +6.1% | +6.1% | +6.3% |
 | Dual momentum SPY/EFA/bonds | +6.1% | 0.45 | −39.9% | +5.9% | +6.7% | +5.6% |
 | RSI(2) short-term mean reversion | +4.6% | 0.71 | −14.9% | +3.3% | +5.2% | +4.0% |
-| Overnight-only SPY (buy close, sell open) | −0.5% | 0.01 | −45.0% | −16.6% | +1.0% | −2.2% |
+| Overnight-only SPY (buy close, sell open) | −0.5% | 0.01 | −45.0% | −16.6% | −2.2% | +1.0% |
 | ORB + gap/volume filter (1h, 1.9 yrs OOS) | +0.2% | 0.29 | −1.1% | −0.1% | – | – |
 | Low-turnover ML (1h, 1.9 yrs OOS) | −2.4% | −0.33 | −8.5% | −12.7% | – | – |
 
 **Findings**
 
 1. **No idea beat simply buying and holding SPY on return.** The most profitable new idea was the
-   **200-day trend filter**, at +8.1% a year against +10.7% for buy-and-hold. It was fully in cash for the
+   **200-day trend filter**, at +8.0% a year against +10.7% for buy-and-hold. It was fully in cash for the
    2008–09 crash and mostly out of the 2020 and 2022 falls (in for about 30% and 22% of those
    days), which cut the worst drawdown from −55% to −25%. It also missed
    many rebounds, so it earned less overall.
 2. **On risk-adjusted return, a plain 60/40 portfolio did as well as or better than every idea**
    (Sharpe 0.77, no trading). The trend, GTAA and RSI(2) strategies all reached a Sharpe around
    0.71–0.72. Being smart didn't add much over being diversified.
-3. **The edges look weaker in recent years.** RSI(2) earned +5.2% a year in 2006–15 but only +4.0% in
-   2016–26, while SPY earned +14.1% in that later period. Well-known effects tend to fade after they
-   are published.
+3. **There is no general fading.** RSI(2) (+5.2% → +4.0% a year) and dual momentum (+6.7% → +5.6%) earned
+   less in 2016–26 than in 2006–15. Trend (+5.8% → +10.2%), GTAA (+6.1% → +6.3%) and overnight-only
+   (−2.2% → +1.0%) earned more, though SPY rose further still (+7.2% → +14.1%).
 4. **Turnover still decides everything intraday.** Filtering the breakout strategy cut its trades by
    about 77% (median 220 down to 50 per symbol) and turned a −5.2% loss into roughly break-even (+0.2% a year). That's a real
    improvement, but it's still about zero, and it turns negative under stressed costs. The
@@ -251,8 +269,8 @@ bars with the same walk-forward as round 1. All figures are net of costs. Idle c
    costs about 8% a year at retail costs, which more than eats it.
 6. **Statistics.** 15 portfolio-level ideas have now been tested across both rounds. With so many
    tries, a result needs P(Sharpe > 0) ≥ 99.67% to count. Trend (99.93%), GTAA (99.94%) and RSI(2)
-   (99.91%) clear that bar, as does buy-and-hold itself (99.78%). That shows they are genuinely
-   positive investments, not that they beat the market. Nothing intraday comes close.
+   (99.91%) clear that bar, as does buy-and-hold itself (99.78%). That shows their returns were
+   reliably positive (cash interest included), not that they beat the market. Nothing intraday comes close.
 7. **Longer check, 1994–2026 (SPY only, 33 years).** Buy & hold: +10.6% a year, Sharpe 0.63.
    Trend: +8.3%, Sharpe 0.71. RSI(2): +5.5%, Sharpe 0.83. Same picture: lower returns but smoother.
 
@@ -260,6 +278,20 @@ bars with the same walk-forward as round 1. All figures are net of costs. Idle c
 trading. Even so, the best idea earns less than buy-and-hold. What it buys you is much smaller
 crashes. Whether that trade-off is worth it is a personal decision, and nothing here is investment
 advice.
+
+## Corrections (2 Dec 2026)
+
+Checking the published text against the result files found these mistakes. No result file changed.
+
+1. "Every intraday break-even multiple is below 1×" was false. Filtered ORB on 1h bars is 1.30× and had been left
+   out of the table and chart, as had 1h ORB, 1h momentum and dual momentum (all 0).
+2. "No multi-day alpha has |t| above 1.3" ignored overnight-only (t = −2.95).
+3. Overnight-only's two sub-periods were swapped, and "edges look weaker in recent years" was wrong in general.
+4. The trend filter returns +8.0% a year (8.05% before rounding), not +8.1%.
+5. TSLA was called one of the two strongest-trending stocks. It rose 6%.
+6. The round 3 period was given as 1,218 days to Nov 2026 for all symbols. See the coverage note there.
+7. The longer minimum hold was credited mostly to fewer trades. Saved costs are under a quarter of the gain.
+8. The README said every strategy has a truncation test. The daily ML model does not.
 
 ## Round 1 results (auto-generated by `scripts/make_report.py`)
 

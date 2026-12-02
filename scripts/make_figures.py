@@ -31,7 +31,7 @@ for k, lab in labels.items():
 ax.axhline(1, color="black", lw=0.6)
 ax.set_title("Day-trading strategies vs buy & hold (out-of-sample, net of costs)", loc="left", fontsize=11)
 ax.set_ylabel("Growth of $1")
-ax.text(0, -0.16, "8 US stocks/ETFs, equal weight · 5-min bars, walk-forward Jan 2022 – Nov 2026",
+ax.text(0, -0.16, "8 US stocks/ETFs, equal weight · 5-min bars, walk-forward Jan 2022 – Oct 2026 (last 21 days: AMZN only)",
         transform=ax.transAxes, fontsize=8, color="#555")
 ax.legend(frameon=False, fontsize=8.5, loc="upper left")
 fig.tight_layout()
@@ -63,7 +63,7 @@ g = m[m.interval == "1h"].groupby("strategy")[["is_sharpe", "sharpe"]].median()
 g = g.loc[["orb", "vwap_mr", "momentum", "ml_gbm"]]
 fig, ax = plt.subplots(figsize=(6.5, 3.4), dpi=150)
 x = range(len(g))
-ax.bar([i - 0.2 for i in x], g.is_sharpe, width=0.4, label="In-sample (settings picked on all data)", color="#cbd5e1")
+ax.bar([i - 0.2 for i in x], g.is_sharpe, width=0.4, label="In-sample (fitted and tested on the same data)", color="#cbd5e1")
 ax.bar([i + 0.2 for i in x], g.sharpe, width=0.4, label="Walk-forward out-of-sample", color="#2563eb")
 ax.axhline(0, color="black", lw=0.6)
 ax.set_xticks(list(x), ["ORB", "VWAP rev.", "Momentum", "ML (GBM)"])
@@ -80,7 +80,8 @@ al = pd.read_csv(R / "round4" / "alpha.csv")
 rows = []
 pick_intraday = {"orb (5m)": "ORB, 5m", "orb_filtered (5m)": "ORB + filter, 5m", "momentum (5m)": "Momentum, 5m",
                  "ml_gbm (1h), gap 5d": "ML (purged), 1h", "ml_costaware (1h)": "Low-turnover ML, 1h",
-                 "vwap_mr (1h)": "VWAP reversion, 1h"}
+                 "vwap_mr (1h)": "VWAP reversion, 1h", "orb_filtered (1h)": "ORB + filter, 1h",
+                 "orb (1h)": "ORB, 1h", "momentum (1h)": "Momentum, 1h"}
 for k, lab in pick_intraday.items():
     r = e[e.strategy == k].iloc[0]
     rows.append((lab, max(0.0, r.gross_yr) / r.cost_yr, "intraday"))
@@ -88,12 +89,12 @@ pick_daily = {"Overnight only (SPY)": "Overnight only", "ML daily, purged, min h
               "ML daily, purged (gap 12d), min hold 5d": "ML daily, min hold 5d",
               "ML daily, purged, min hold 20d": "ML daily, min hold 20d", "Donchian 20/10, min hold 5d": "Donchian breakout",
               "RSI(2) mean reversion": "RSI(2) reversion", "Trend: SPY > 200d SMA": "SPY 200-day trend",
-              "GTAA-5 trend (multi-asset)": "GTAA-5 trend"}
+              "GTAA-5 trend (multi-asset)": "GTAA-5 trend", "Dual momentum SPY/EFA/IEF": "Dual momentum"}
 for k, lab in pick_daily.items():
     r = al[al.strategy == k].iloc[0]
     rows.append((lab, max(0.0, r.alpha_gross_yr) / r.cost_yr, "multi-day"))
 df = pd.DataFrame(rows, columns=["label", "x", "kind"]).sort_values("x")
-fig, ax = plt.subplots(figsize=(8, 5.6), dpi=150)
+fig, ax = plt.subplots(figsize=(8, 6.6), dpi=150)
 cap = 12
 colors = ["#c2410c" if v < 1 else ("#ca8a04" if v < 2 else "#16a34a") for v in df.x]
 ax.barh(df.label, df.x.clip(upper=cap), color=colors)
@@ -107,9 +108,9 @@ ax.set_ylim(-1.2, len(df) - 0.4)
 ax.set_xlim(0, cap + 1.5)
 ax.set_xlabel("Break-even cost multiple = gross edge ÷ trading costs\n(1x = today's costs; higher = more robust)")
 ax.set_title("How much of each edge survives trading costs?", loc="left", fontsize=11)
-ax.text(0, -0.2, "Intraday: gross P&L vs costs. Multi-day: market-adjusted gross alpha (excess of cash) vs costs. "
-        "Bars capped at 12x.\nSurviving costs is necessary, not sufficient: no multi-day alpha here is statistically "
-        "significant (all |t| < 1.6).", transform=ax.transAxes, fontsize=7.5, color="#555", va="top")
+ax.text(-0.3, -0.17, "Intraday: gross P&L vs costs. Multi-day: market-adjusted gross alpha (excess of cash) vs costs. "
+        "Bars capped at 12x.\nSurviving costs is necessary, not sufficient: no multi-day strategy has a "
+        "significant positive alpha (best t = 1.29).", transform=ax.transAxes, fontsize=7.5, color="#555", va="top")
 ax.grid(axis="y", visible=False)
 fig.tight_layout()
 fig.savefig(OUT / "edge_survival.png")

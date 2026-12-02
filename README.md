@@ -13,12 +13,12 @@ engineering project, not investment advice.
 
 | Question | Result |
 |---|---|
-| Do classic intraday strategies make money after costs? | **No.** On 5-minute bars, out-of-sample Jan 2022 – Nov 2026, equal weight across 8 symbols: opening-range breakout **−3.8%/yr**, breakout with gap/volume filter **−0.7%/yr**, intraday momentum **−4.8%/yr**. Buy & hold made **+17.1%/yr**. Every strategy was worse under stressed costs. |
+| Do classic intraday strategies make money after costs? | **No.** On 5-minute bars, out-of-sample Jan 2022 – Oct 2026 (one symbol runs to Nov), equal weight across 8 symbols: opening-range breakout **−3.8%/yr**, breakout with gap/volume filter **−0.7%/yr**, intraday momentum **−4.8%/yr**. Buy & hold made **+17.1%/yr**. Every strategy was worse under stressed costs. |
 | Why do they fail? | Gross edges are about zero, while costs take **3–6% of capital** over the period for the filtered breakout and **13–32%** for the others. The more a strategy trades, the more it loses. |
 | Does ML help? | It overfits. A gradient-boosting model scored an **in-sample Sharpe of 4.6** but **−1.2 out-of-sample** (1h bars). |
-| How much edge survives costs? | **None of the intraday edges cover even today's costs.** Their break-even cost multiple (gross edge ÷ costs) is 0.2–0.7×. Slow strategies survive costs (trend filter 13×), but once market exposure is removed their alpha isn't statistically significant (all \|t\| < 1.6). |
-| Does forcing longer holds help? | Yes, as the controllable lever. The same daily ML model went from +5.6%/yr (min hold 1 day, 58× turnover) to +8.7%/yr (min hold 20 days, 24× turnover), but still trails buy & hold. |
-| What about holding for longer? | Better, but still below buy & hold on return. A 200-day trend filter made **+8.1%/yr against +10.7%** for buy & hold (2006–2026), with less than half the maximum drawdown (−25% vs −55%). |
+| How much edge survives costs? | **No intraday edge survives doubled costs, and only one covers today's.** Break-even cost multiples (gross edge ÷ costs) run from 0 to 0.7×, except the filtered breakout on 1h bars at 1.3× (about +0.1%/yr net, 1.9 years), which fell to 0.24× on the longer 5m test. Several slow strategies survive costs (trend filter 13×), but once market exposure is removed none has a statistically significant positive alpha (best net t = 1.29). Overnight-only is negative after costs (t = −2.95). |
+| Does forcing longer holds help? | It cuts costs. The same daily ML model went from +5.6%/yr (min hold 1 day, 58× turnover) to +8.7%/yr (min hold 20 days, 24× turnover). Only about 0.7%/yr of that is saved costs; it was also invested more of the time (61% → 80%). Its net alpha is not significant and it still trails buy & hold. |
+| What about holding for longer? | Better, but still below buy & hold on return. A 200-day trend filter made **+8.0%/yr against +10.7%** for buy & hold (2006–2026), with less than half the maximum drawdown (−25% vs −55%). |
 
 ![Edge survival](docs/edge_survival.png)
 
@@ -29,18 +29,19 @@ Full methodology, tables and caveats are in **[REPORT.md](REPORT.md)**.
 ## What makes the evaluation trustworthy
 
 - **No look-ahead.** A decision made at bar *t*'s close fills at bar *t+1*'s open. Truncation tests
-  re-run every strategy on cut-off data and assert that all earlier decisions and fills are identical.
-  These tests caught two real bugs during development.
+  re-run every intraday strategy and the rule-based daily strategies on cut-off data and assert that
+  earlier decisions are identical (the daily ML model is not covered by one). Testing caught two bugs:
+  a month-end rule that read the calendar from the data, and a live loop that skipped bars overnight.
 - **Realistic costs.** Per-symbol bid/ask half-spread, slippage, √(size/volume) market impact, SEC §31
   and FINRA TAF fees, and a stressed-cost scenario.
 - **Walk-forward evaluation.** Parameters and models are fit only on past windows, then frozen for the
   next unseen window. The in-sample vs out-of-sample gap is reported, not hidden.
-- **Purged walk-forward.** ML training windows end with a gap before each test window, so no training label overlaps the test period.
+- **Purged walk-forward.** In round 4, ML training windows end with a gap before each test window, so no training label overlaps the test period.
 - **Edge-survival audit.** Each strategy reports gross edge, costs and the break-even cost multiple. Multi-day strategies are measured as market-adjusted alpha, in excess of cash.
-- **Multiple-testing awareness.** 22 portfolio-level tests were run, and results are judged against a Bonferroni-style
+- **Multiple-testing awareness.** 22 portfolio-level tests were run, and round 2 results are judged against a Bonferroni-style
   bar using the probabilistic Sharpe ratio.
 - **Backtest = live.** The paper-trading loop uses the same `Trader` class as the backtester. A test
-  shows it produces exactly the same fills.
+  shows it produces exactly the same fills when fills are simulated.
 - **Data checks.** Alpaca IEX bars are split-adjusted, validated against a second source (within
   1 bp), and IEX volume is rescaled to the consolidated tape.
 
@@ -57,8 +58,8 @@ daytrade_lab/
   metrics.py       Sharpe, drawdown, win rate, turnover, costs
   live/            PaperRunner, LocalSimBroker, AlpacaPaperBroker (paper endpoint only)
 dashboard.py       Streamlit: research results + live paper-trading monitor with kill-switch button
-scripts/           data fetch, research rounds 1-3, simulation, paper trading, report + figures
-tests/             24 tests: look-ahead, causality, costs, risk limits, live == backtest
+scripts/           data fetch, research rounds 1-4, simulation, paper trading, report + figures
+tests/             25 tests: look-ahead, causality, costs, risk limits, live == backtest
 ```
 
 | Risk control | Behaviour |
@@ -73,8 +74,8 @@ tests/             24 tests: look-ahead, causality, costs, risk limits, live == 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m pytest -q                       # 24 tests
-python scripts/fetch_data.py              # yfinance bars (1h ~2 yrs, 5m ~60 days)
+python -m pytest -q                       # 25 tests
+python scripts/fetch_data.py              # yfinance bars (1h ~2.9 yrs, 5m ~60 days)
 python scripts/run_research.py            # round 1: walk-forward, 4 intraday strategies
 python scripts/research_ideas.py          # round 2: multi-day ETF ideas + lower-cost variants
 python scripts/long_retest.py             # round 3: 5 years of 5m bars (needs Alpaca data, ~1 h)
