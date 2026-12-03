@@ -22,13 +22,14 @@ DB = ROOT / "state" / "paper.db"
 def main():
     con = sqlite3.connect(DB)
     try:
-        a = pd.read_sql("select f.*, r.strategy, r.interval from fill_audit f join runs r on r.id = f.run_id", con)
+        a = pd.read_sql("select f.*, r.strategy, r.interval from fill_audit f join runs r on r.id = f.run_id "
+                        "where r.broker = 'alpaca_paper'", con)     # real paper fills only, not rehearsals
     except Exception:
         print("No fill_audit table yet - run the paper bot against Alpaca first.")
         return
     a = a[a.fill_price.notna()]
     if a.empty:
-        print("No filled orders recorded yet.")
+        print("No real Alpaca paper fills recorded yet (rehearsals and simulations are not counted).")
         return
     side = np.sign(a.qty)
     mid = (a.quote_bid + a.quote_ask) / 2
@@ -43,6 +44,9 @@ def main():
     print(f"{len(a)} fills from {a.submitted_at.min()[:10]} to {a.submitted_at.max()[:10]}\n")
     print(a[cols].describe(percentiles=[0.5]).loc[["count", "mean", "50%", "min", "max"]].round(2).to_string())
     real, model = a.cost_vs_mid_bps.mean(), a.model_cost_bps.mean()
+    if pd.isna(real) or pd.isna(model):
+        print("\nNo usable bid/ask quotes recorded with these fills, so real cost can't be compared with the model.")
+        return
     print(f"\nAverage real execution cost vs mid: {real:.2f} bps   model assumes: {model:.2f} bps   "
           f"-> model is {'OPTIMISTIC' if real > model else 'conservative'} by {abs(real - model):.2f} bps per fill")
     if len(a) < 30:

@@ -77,6 +77,7 @@ class Trader:
         self.cfg = cfg
         self.risk = RiskManager(cfg, use_kill_file)
         self.target: Optional[Signal] = None
+        self.last_stop: Optional[float] = None    # stop price of the latest entry (for a broker-side stop)
 
     def on_bar(self, bar: Bar, position: int, equity: float, trading_enabled: bool = True) -> Optional[int]:
         if bar.new_day:
@@ -108,4 +109,5 @@ class Trader:
         if qty == 0:
             return 0 if position != 0 else None
         self.risk.trades_today += 1
+        self.last_stop = sig.stop
         return qty

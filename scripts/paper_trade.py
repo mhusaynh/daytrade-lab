@@ -79,6 +79,9 @@ if __name__ == "__main__":
         print(f"check OK: broker={broker.name} equity={broker.equity():,.0f} position={broker.position(a.symbol)} "
               f"warm-up bars={len(hist)} last bar={hist.index[-1]}")
         sys.exit(0)
-    r = PaperRunner(a.symbol, strat, a.interval, broker, mode="live")
+    from daytrade_lab.data import BAR_MINUTES
+    # Alpaca: a bar handled more than 3 minutes after the next one should have arrived is stale.
+    max_age = (BAR_MINUTES[a.interval] + 3) * 60 if a.broker == "alpaca_paper" else None
+    r = PaperRunner(a.symbol, strat, a.interval, broker, mode="live", max_bar_age_s=max_age)
     r.warmup(hist)
     r.run_live(a.poll, feed=feed, until_close=a.until_close)

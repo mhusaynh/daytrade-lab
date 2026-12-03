@@ -227,7 +227,7 @@ def test_alpaca_style_session_loop(tmp_path):
             return self.is_open
         def tick(self):
             self.is_open = next(self.clock)
-        def submit(self, ts, symbol, qty, ref_volume, reason):
+        def submit(self, ts, symbol, qty, ref_volume, reason, stop=None):
             assert self.is_open, "order sent while market closed"
             self.sent.append(qty)
             self.last_audit = [dict(symbol=symbol, qty=qty, submitted_at=str(ts), quote_bid=1.0, quote_ask=1.01,
@@ -260,3 +260,199 @@ def test_alpaca_style_session_loop(tmp_path):
     assert con.execute("select count(*) from events where kind='stop'").fetchone()[0] == 1
     n_audit = con.execute("select count(*) from fill_audit").fetchone()[0]
     assert n_audit == len(br.sent) and n_audit > 0
+
+
+def test_alpaca_position_never_assumes_flat_on_error():
+    from types import SimpleNamespace
+    from alpaca.common.exceptions import APIError
+    from daytrade_lab.live.brokers import AlpacaPaperBroker
+
+    def broker(status):
+        def get(symbol):
+            raise APIError('{"code": 1, "message": "x"}', SimpleNamespace(response=SimpleNamespace(status_code=status)))
+        b = AlpacaPaperBroker.__new__(AlpacaPaperBroker)      # no keys, no network
+        b.client = SimpleNamespace(get_open_position=get)
+        return b
+
+    assert broker(404).position("SPY") == 0
+    with pytest.raises(APIError):
+        broker(500).position("SPY")
+
+
+def test_alpaca_waits_through_partial_fill(monkeypatch):
+    from types import SimpleNamespace
+    import time
+    from alpaca.trading.enums import OrderStatus
+    from daytrade_lab.live.brokers import AlpacaPaperBroker
+
+    def order(status, price):
+        return SimpleNamespace(id="1", status=status, filled_avg_price=price, filled_at=None)
+    seq = iter([order(OrderStatus.PARTIALLY_FILLED, 100.0), order(OrderStatus.FILLED, 101.0)])
+    b = AlpacaPaperBroker.__new__(AlpacaPaperBroker)
+    b.client = SimpleNamespace(submit_order=lambda r: order(OrderStatus.NEW, None), get_order_by_id=lambda i: next(seq))
+    monkeypatch.setattr(b, "_quote", lambda s: (None, None), raising=False)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    _, audit = b._send("SPY", 1)
+    assert audit["fill_price"] == 101.0
+
+
+def test_warmup_reads_equity_once(tmp_path):
+    from daytrade_lab.live.brokers import LocalSimBroker
+    from daytrade_lab.live.runner import Log, PaperRunner
+    calls = []
+
+    class B(LocalSimBroker):
+        def equity(self):
+            calls.append(1)
+            return super().equity()
+    r = PaperRunner("X", ALL["orb"](or_minutes=30), "5m", B(), "live", risk=RiskConfig(), log=Log(tmp_path / "p.db"))
+    calls.clear()
+    r.warmup(synthetic(days=2))
+    assert len(calls) == 1
+
+
+
+# ---------------------------------------------------------------- live safety (Alpaca, no network)
+class FakeAlpacaClient:
+    """Minimal stand-in for alpaca TradingClient: market orders fill at 100, stop orders rest open."""
+    def __init__(self, pos=0):
+        from types import SimpleNamespace as NS
+        self.NS, self.pos, self.calls, self.open = NS, pos, [], {}
+        self.n = 0
+
+    def _order(self, oid, status, price=None):
+        return self.NS(id=oid, status=status, filled_avg_price=price, filled_at=None)
+
+    def submit_order(self, req):
+        from alpaca.trading.enums import OrderSide, OrderStatus
+        from alpaca.trading.requests import StopOrderRequest
+        self.n += 1
+        oid = str(self.n)
+        side = 1 if req.side == OrderSide.BUY else -1
+        if isinstance(req, StopOrderRequest):
+            self.calls.append(("stop", side * req.qty, req.stop_price))
+            self.open[oid] = self._order(oid, OrderStatus.NEW)
+            return self.open[oid]
+        self.calls.append(("market", side * req.qty))
+        self.pos += side * req.qty
+        self.last = self._order(oid, OrderStatus.FILLED, 100.0)
+        return self.last
+
+    def get_order_by_id(self, oid):
+        return self.last
+
+    def get_orders(self, req):
+        return list(self.open.values())
+
+    def cancel_order_by_id(self, oid):
+        self.calls.append(("cancel", oid))
+        self.open.pop(oid)
+
+    def get_open_position(self, symbol):
+        from types import SimpleNamespace
+        from alpaca.common.exceptions import APIError
+        if self.pos == 0:
+            raise APIError('{"code": 40410000, "message": "position does not exist"}',
+                           SimpleNamespace(response=SimpleNamespace(status_code=404)))
+        return self.NS(qty=str(self.pos))
+
+    def close_position(self, symbol):
+        self.calls.append(("close", -self.pos))
+        self.pos = 0
+
+    def get_clock(self):           # open, early close at 13:00 ET
+        return self.NS(is_open=True, next_close=pd.Timestamp("2026-11-27 13:00", tz="America/New_York"))
+
+
+def fake_alpaca(pos=0):
+    from daytrade_lab.live.brokers import AlpacaPaperBroker
+    b = AlpacaPaperBroker.__new__(AlpacaPaperBroker)
+    b.client, b.last_audit, b.notes = FakeAlpacaClient(pos), [], []
+    b._quote = lambda s: (99.99, 100.01)
+    return b
+
+
+def test_entry_places_broker_side_stop_and_exit_cancels_it_first(monkeypatch):
+    import time
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    b = fake_alpaca()
+    b.submit(None, "SPY", 50, 1e6, "signal", stop=98.5)
+    assert b.client.calls == [("market", 50), ("stop", -50, 98.5)]
+    b.client.calls.clear()
+    b.submit(None, "SPY", -50, 1e6, "signal")                 # the bot's own exit
+    assert b.client.calls[0] == ("cancel", "2") and b.client.calls[1] == ("market", -50)
+    assert b.client.pos == 0 and not b.client.open           # no stop left behind to open a short later
+
+
+def test_flatten_cancels_stop_before_closing(monkeypatch):
+    import time
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    b = fake_alpaca()
+    b.submit(None, "SPY", -30, 1e6, "signal", stop=101.0)
+    assert b.client.calls[-1] == ("stop", 30, 101.0)        # buy stop protects a short
+    b.client.calls.clear()
+    b.flatten("SPY")
+    assert [c[0] for c in b.client.calls] == ["cancel", "close"] and b.client.pos == 0
+
+
+def test_session_start_closes_leftover_position(tmp_path, monkeypatch):
+    import time
+    from daytrade_lab.live.runner import Log, PaperRunner
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    b = fake_alpaca(pos=40)
+    b.client.open["9"] = b.client._order("9", "new")          # yesterday's protective stop
+    b.equity = lambda: 100_000.0
+    r = PaperRunner("SPY", ALL["orb"](or_minutes=30), "5m", b, "live", risk=RiskConfig(), log=Log(tmp_path / "p.db"))
+    r.session_start()
+    assert b.client.pos == 0 and b.client.calls == [("cancel", "9"), ("close", -40)]
+    assert r.log.c.execute("select count(*) from events where kind='reconcile'").fetchone()[0] == 1
+    assert r.closes == {pd.Timestamp("2026-11-27").date(): pd.Timestamp("2026-11-27 13:00", tz="America/New_York")}
+    assert r.log.c.execute("select count(*) from events where kind='early_close'").fetchone()[0] == 1
+
+
+def test_stale_bar_blocks_entry_but_allows_exit(tmp_path):
+    from daytrade_lab.live.brokers import LocalSimBroker
+    from daytrade_lab.live.runner import Log, PaperRunner, to_bars
+    df = synthetic(days=3)
+    late = df.index[-1] + pd.Timedelta(hours=2)
+    for pos, want_order in [(0, False), (100, True)]:
+        class B(LocalSimBroker):
+            def position(self, s):
+                return pos
+        br = B()
+        sent = []
+        br.submit = lambda ts, s, q, v, why, stop=None: sent.append(q) or __import__(
+            "daytrade_lab.live.brokers", fromlist=["x"]).OrderRecord(ts, s, q, "sent")
+        r = PaperRunner("X", ALL["orb"](or_minutes=30), "5m", br, "live", risk=RiskConfig(),
+                        log=Log(tmp_path / f"p{pos}.db"), max_bar_age_s=480, now=lambda: late)
+        r.trader.on_bar = lambda bar, p, eq, trading_enabled=True: 0 if p else 50   # exit if in, else enter
+        r.step(next(to_bars(df.iloc[:1], "X", 5)))
+        assert bool(sent) == want_order
+        if not want_order:
+            assert r.log.c.execute("select count(*) from events where kind='stale_bar'").fetchone()[0] == 1
+
+
+def test_early_close_moves_the_end_of_day_exit():
+    from daytrade_lab.core import bars_left_in_session
+    ts = pd.Timestamp("2026-11-27 12:50", tz="America/New_York")
+    close = pd.Timestamp("2026-11-27 13:00", tz="America/New_York")
+    assert bars_left_in_session(ts, 5, close) == 1          # flatten decision on this bar
+    assert bars_left_in_session(ts, 5) == 37                # old assumption: 16:00
+
+
+def test_fill_audit_ignores_simulated_fills(tmp_path, monkeypatch, capsys):
+    import importlib.util, sqlite3
+    from daytrade_lab.live.runner import SCHEMA
+    spec = importlib.util.spec_from_file_location("fa", "scripts/fill_audit.py")
+    fa = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fa)
+    db = tmp_path / "p.db"
+    c = sqlite3.connect(db)
+    c.executescript(SCHEMA)
+    c.execute("insert into runs values (1,'t','rehearsal','rehearsal','SPY','orb','5m','{}')")
+    c.execute("insert into fill_audit values (1,'2026-12-01 10:10:00-05:00','SPY',5,1,'t',null,null,'t',100,'filled',2,'x')")
+    c.commit()
+    monkeypatch.setattr(fa, "DB", db)
+    monkeypatch.setattr(fa, "ROOT", tmp_path)
+    fa.main()
+    assert "No real Alpaca paper fills" in capsys.readouterr().out

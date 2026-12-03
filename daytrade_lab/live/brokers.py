@@ -60,7 +60,7 @@ class LocalSimBroker:
     def equity(self) -> float:
         return self.cash + sum(q * self.last.get(s, 0.0) for s, q in self.pos.items())
 
-    def submit(self, ts, symbol: str, qty: int, ref_volume: float, reason: str) -> OrderRecord:
+    def submit(self, ts, symbol: str, qty: int, ref_volume: float, reason: str, stop=None) -> OrderRecord:
         self.pending.append((symbol, qty, ref_volume, reason))
         return OrderRecord(ts, symbol, qty, "queued", reason=reason)
 
@@ -91,21 +91,57 @@ class AlpacaPaperBroker:
         from alpaca.data.historical import StockHistoricalDataClient
         self.data = StockHistoricalDataClient(key, secret)
         self.last_audit: list[dict] = []
+        self.notes: list[tuple[str, str]] = []
 
     def on_bar(self, bar) -> list[OrderRecord]:
         return []
 
     def position(self, symbol: str) -> int:
+        from alpaca.common.exceptions import APIError
         try:
             return int(float(self.client.get_open_position(symbol).qty))
-        except Exception:
-            return 0
+        except APIError as e:
+            if e.status_code == 404:       # Alpaca's "position does not exist": genuinely flat
+                return 0
+            raise                          # anything else: unknown, so never assume flat
 
     def equity(self) -> float:
         return float(self.client.get_account().equity)
 
     def clock_open(self) -> bool:
         return bool(self.client.get_clock().is_open)
+
+    def session_close(self):
+        """Today's real close (handles early-close days), or None if the market is closed."""
+        c = self.client.get_clock()
+        return pd.Timestamp(c.next_close).tz_convert("America/New_York") if c.is_open else None
+
+    def cancel_open_orders(self, symbol: str) -> int:
+        """Cancel this symbol's open orders (the protective stop) and wait until Alpaca confirms,
+        so the shares they hold are free before any exit order is sent."""
+        import time as _t
+        from alpaca.trading.enums import QueryOrderStatus
+        from alpaca.trading.requests import GetOrdersRequest
+        req = GetOrdersRequest(status=QueryOrderStatus.OPEN, symbols=[symbol])
+        open_ = self.client.get_orders(req)
+        for o in open_:
+            self.client.cancel_order_by_id(o.id)
+        for _ in range(30):
+            if not self.client.get_orders(req):
+                return len(open_)
+            _t.sleep(0.5)
+        raise RuntimeError(f"open orders for {symbol} were not cancelled in time")
+
+    def _protect(self, symbol: str, position: int, stop: float) -> None:
+        """Broker-side stop for the whole position: it stays on Alpaca's servers, so it protects the
+        position even if this Mac sleeps or the bot stops. GTC, so it also covers an overnight hold."""
+        from alpaca.trading.enums import OrderSide, TimeInForce
+        from alpaca.trading.requests import StopOrderRequest
+        o = self.client.submit_order(StopOrderRequest(
+            symbol=symbol, qty=abs(position), side=OrderSide.SELL if position > 0 else OrderSide.BUY,
+            stop_price=round(stop, 2), time_in_force=TimeInForce.GTC))
+        self.notes.append(("protective_stop", f"{'sell' if position > 0 else 'buy'} stop {abs(position)} @ {stop:.2f} "
+                                              f"({str(getattr(o.status, 'value', o.status))})"))
 
     def _quote(self, symbol: str):
         """Latest IEX bid/ask at submission time (for the fill audit). Never raises."""
@@ -128,16 +164,20 @@ class AlpacaPaperBroker:
             symbol=symbol, qty=abs(qty), side=OrderSide.BUY if qty > 0 else OrderSide.SELL, time_in_force=TimeInForce.DAY))
         for _ in range(30):                        # wait up to ~15 s for the paper fill
             o = self.client.get_order_by_id(o.id)
-            if str(o.status).lower().endswith(("filled", "canceled", "rejected", "expired")):
-                break
+            if str(getattr(o.status, "value", o.status)).lower() in ("filled", "canceled", "rejected", "expired"):
+                break                              # "partially_filled" keeps waiting
             _t.sleep(0.5)
         fill = float(o.filled_avg_price) if o.filled_avg_price is not None else None
         return o, dict(symbol=symbol, qty=qty, submitted_at=str(sent), quote_bid=bid, quote_ask=ask,
                        filled_at=str(o.filled_at) if o.filled_at else None, fill_price=fill,
                        status=str(o.status), broker_id=str(o.id))
 
-    def submit(self, ts, symbol: str, qty: int, ref_volume: float, reason: str) -> OrderRecord:
-        """Market order. A position flip (long -> short or back) is sent as two orders."""
+    def submit(self, ts, symbol: str, qty: int, ref_volume: float, reason: str, stop=None) -> OrderRecord:
+        """Market order. A position flip (long -> short or back) is sent as two orders. Any open
+        protective stop is cancelled first; a new one is placed after an entry that has a stop."""
+        self.notes = []
+        if self.cancel_open_orders(symbol):
+            self.notes.append(("protective_stop", "cancelled before this order"))
         pos = self.position(symbol)
         legs = [qty] if (pos == 0 or (pos > 0) == (pos + qty > 0) or pos + qty == 0) else [-pos, qty + pos]
         self.last_audit = []
@@ -146,10 +186,17 @@ class AlpacaPaperBroker:
             last, audit = self._send(symbol, q)
             self.last_audit.append(audit)
         price = self.last_audit[-1]["fill_price"]
+        after = self.position(symbol)
+        if after != 0 and stop is not None:
+            try:
+                self._protect(symbol, after, stop)
+            except Exception as e:        # can't protect it (e.g. price already through the stop): get out
+                self.notes.append(("protective_stop", f"could not place ({repr(e)[:200]}); closing the position"))
+                self.flatten(symbol)
         return OrderRecord(ts, symbol, qty, str(last.status), price, 0.0, reason, str(last.id))
 
     def flatten(self, symbol: str) -> None:
-        try:
+        """Cancel the protective stop, then close the position at market."""
+        self.cancel_open_orders(symbol)
+        if self.position(symbol) != 0:
             self.client.close_position(symbol)
-        except Exception:
-            pass

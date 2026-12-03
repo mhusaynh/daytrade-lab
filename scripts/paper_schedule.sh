@@ -4,7 +4,8 @@
 #   scripts/paper_schedule.sh install | uninstall | status
 # The bot starts at 13:00 UK time on weekdays, waits for the US open, trades one session
 # (SPY, opening-range breakout, fill audit on), and exits after the close. Paper account only.
-# Your Mac must be awake (lid open, plugged in); caffeinate keeps it awake while a session runs.
+# Keep the Mac plugged in with the lid OPEN. caffeinate -is stops idle and system sleep while a session
+# runs (system sleep only on power), but nothing stops a MacBook sleeping when its lid is closed.
 set -e
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LABEL="com.daytradelab.paper"
@@ -19,7 +20,7 @@ case "$1" in
   <key>Label</key><string>$LABEL</string>
   <key>WorkingDirectory</key><string>$DIR</string>
   <key>ProgramArguments</key><array>
-    <string>/usr/bin/caffeinate</string><string>-i</string>
+    <string>/usr/bin/caffeinate</string><string>-is</string>
     <string>$DIR/.venv/bin/python</string><string>$DIR/scripts/paper_trade.py</string>
     <string>--strategy</string><string>orb</string><string>--symbol</string><string>SPY</string>
     <string>--params</string><string>{"or_minutes": 30, "stop": "range", "side": "both"}</string>

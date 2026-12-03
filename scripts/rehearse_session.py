@@ -47,7 +47,7 @@ class RehearsalBroker(LocalSimBroker):
 
     audit_log: list = []
 
-    def submit(self, ts, symbol, qty, ref_volume, reason):
+    def submit(self, ts, symbol, qty, ref_volume, reason, stop=None):
         assert self.is_open, "order while market closed"
         a = dict(symbol=symbol, qty=qty, submitted_at=str(ts), quote_bid=None, quote_ask=None,
                  filled_at=None, fill_price=None, status="pending", broker_id="rehearsal")

@@ -68,7 +68,9 @@ class Log:
         self.c.commit()
 
 
-def to_bars(df: pd.DataFrame, symbol: str, bar_minutes: int):
+def to_bars(df: pd.DataFrame, symbol: str, bar_minutes: int, closes: dict | None = None):
+    """closes: {date: real session close} for early-close days; 16:00 otherwise."""
+    closes = closes or {}
     prev, k = None, 0
     for ts, r in df.iterrows():
         d = ts.date()
@@ -76,11 +78,17 @@ def to_bars(df: pd.DataFrame, symbol: str, bar_minutes: int):
         k = 0 if new else k + 1
         prev = d
         yield Bar(symbol, ts, r.open, r.high, r.low, r.close, r.volume, k,
-                  bars_left_in_session(ts, bar_minutes), new)
+                  bars_left_in_session(ts, bar_minutes, closes.get(d)), new)
 
 
 class PaperRunner:
-    def __init__(self, symbol, strategy, interval, broker, mode, risk: RiskConfig | None = None, log: Log | None = None):
+    def __init__(self, symbol, strategy, interval, broker, mode, risk: RiskConfig | None = None, log: Log | None = None,
+                 max_bar_age_s: float | None = None, now=None):
+        """max_bar_age_s: a bar handled later than this after it closed (e.g. the Mac slept) may still
+        exit or reduce a position, but never open or add to one. None = no limit (replays)."""
+        self.max_bar_age_s = max_bar_age_s
+        self.now = now or (lambda: pd.Timestamp.now(tz=TZ))
+        self.closes: dict = {}
         self.symbol, self.strategy, self.interval = symbol, strategy, interval
         self.bm = BAR_MINUTES[interval]
         self.broker, self.mode = broker, mode
@@ -96,8 +104,9 @@ class PaperRunner:
 
     def warmup(self, hist: pd.DataFrame):
         """Feed history so indicators/state are warm; no orders are sent."""
+        equity = self.broker.equity()      # once: a real broker's equity is an API call (rate limited)
         for bar in to_bars(hist, self.symbol, self.bm):
-            self.trader.on_bar(bar, 0, self.broker.equity(), trading_enabled=False)
+            self.trader.on_bar(bar, 0, equity, trading_enabled=False)
             self.last_ts = bar.ts
 
     def step(self, bar: Bar):
@@ -111,9 +120,18 @@ class PaperRunner:
             except Exception:
                 market_open = False
         desired = self.trader.on_bar(bar, pos, eq, trading_enabled=market_open)
+        if desired is not None and desired != pos and self.max_bar_age_s is not None:
+            age = (self.now() - (bar.ts + pd.Timedelta(minutes=self.bm))).total_seconds()
+            reduces = desired == 0 or ((desired > 0) == (pos > 0) and abs(desired) < abs(pos))
+            if age > self.max_bar_age_s and not reduces:
+                self.log.event(self.rid, bar.ts, "stale_bar", f"entry skipped: bar handled {age / 60:.0f} min late")
+                desired = None
         if desired is not None and desired != pos:
+            stop = self.trader.last_stop if desired != 0 else None
             o = self.broker.submit(bar.ts, self.symbol, desired - pos, bar.volume,
-                                   "risk" if self.trader.risk.blocked else "signal")
+                                   "risk" if self.trader.risk.blocked else "signal", stop=stop)
+            for kind, detail in getattr(self.broker, "notes", []) or []:
+                self.log.event(self.rid, bar.ts, kind, detail)
             self.log.order(self.rid, o)
             for a in getattr(self.broker, "last_audit", []) or []:
                 import math
@@ -127,6 +145,26 @@ class PaperRunner:
         self.log.bar(self.rid, bar.ts, bar.close, pos, eq)
         self.log.commit()
         self.last_ts = bar.ts
+
+    def session_start(self):
+        """Once, when the market is first seen open: learn today's real close (early-close days) and
+        close any position left over from an earlier session that never reached its exit."""
+        if hasattr(self.broker, "session_close"):
+            close = self.broker.session_close()
+            if close is not None:
+                self.closes[close.date()] = close
+                if close.hour < 16:
+                    self.log.event(self.rid, self.now(), "early_close", f"session closes at {close:%H:%M} ET")
+        if getattr(self.strategy, "intraday", True) and hasattr(self.broker, "flatten"):
+            left = self.broker.position(self.symbol)
+            if left != 0:
+                self.broker.flatten(self.symbol)
+                self.log.event(self.rid, self.now(), "reconcile", f"closed {left} shares left over from an earlier session")
+            elif hasattr(self.broker, "cancel_open_orders"):
+                n = self.broker.cancel_open_orders(self.symbol)
+                if n:
+                    self.log.event(self.rid, self.now(), "reconcile", f"cancelled {n} leftover open order(s)")
+        self.log.commit()
 
     def replay(self, df: pd.DataFrame):
         for bar in to_bars(df, self.symbol, self.bm):
@@ -148,6 +186,14 @@ class PaperRunner:
                     is_open = self.broker.clock_open()
                 except Exception:
                     is_open = seen_open
+                if is_open and not seen_open:
+                    try:
+                        self.session_start()
+                    except Exception as e:
+                        self.log.event(self.rid, self.now(), "error", "session start: " + repr(e)[:400])
+                        self.log.commit()
+                        time.sleep(poll_seconds)
+                        continue          # retry until the start checks succeed
                 if is_open:
                     seen_open = True
                 elif seen_open:
@@ -156,11 +202,19 @@ class PaperRunner:
                         df = feed()
                         new = df[df.index > self.last_ts]
                         sessions = df[pd.Index(df.index.date).isin(set(new.index.date))]
-                        for bar in to_bars(sessions, self.symbol, self.bm):
+                        for bar in to_bars(sessions, self.symbol, self.bm, self.closes):
                             if bar.ts > self.last_ts:
                                 self.step(bar)
                     except Exception:
                         pass
+                    if getattr(self.strategy, "intraday", True):
+                        try:
+                            if self.broker.position(self.symbol) != 0:
+                                self.log.event(self.rid, self.now(), "warning",
+                                               "market closed with a position open: it will be closed at the next session start; "
+                                               "a broker-side stop stays in place overnight")
+                        except Exception:
+                            pass
                     self.log.event(self.rid, pd.Timestamp.now(tz=TZ), "stop", "market closed")
                     self.log.commit()
                     print("market closed - exiting")
@@ -178,7 +232,7 @@ class PaperRunner:
                 new = df[df.index > self.last_ts] if self.last_ts is not None else df.iloc[-1:]
                 # iterate the full sessions of every day with new bars so bar_in_day/new_day are right
                 sessions = df[pd.Index(df.index.date).isin(set(new.index.date))]
-                for bar in to_bars(sessions, self.symbol, self.bm):
+                for bar in to_bars(sessions, self.symbol, self.bm, self.closes):
                     if self.last_ts is None or bar.ts > self.last_ts:
                         print(f"{bar.ts}  close={bar.close:.2f}")
                         self.step(bar)

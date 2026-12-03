@@ -44,9 +44,10 @@ class Fill:
     reason: str = ""
 
 
-def bars_left_in_session(ts: pd.Timestamp, bar_minutes: int) -> int:
-    """Number of scheduled bar starts after `ts` before 16:00 - a pure clock calculation."""
-    close = ts.normalize() + pd.Timedelta(hours=16)
+def bars_left_in_session(ts: pd.Timestamp, bar_minutes: int, close: pd.Timestamp | None = None) -> int:
+    """Number of scheduled bar starts after `ts` before the close - a pure clock calculation.
+    `close` defaults to 16:00; live trading passes the exchange's real close (early-close days)."""
+    close = ts.normalize() + pd.Timedelta(hours=16) if close is None else close
     return max(0, math.ceil((close - ts) / pd.Timedelta(minutes=bar_minutes)) - 1)
 
 
