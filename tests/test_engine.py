@@ -317,7 +317,7 @@ class FakeAlpacaClient:
     """Minimal stand-in for alpaca TradingClient: market orders fill at 100, stop orders rest open."""
     def __init__(self, pos=0):
         from types import SimpleNamespace as NS
-        self.NS, self.pos, self.calls, self.open = NS, pos, [], {}
+        self.NS, self.pos, self.calls, self.open, self.closed = NS, pos, [], {}, {}
         self.n = 0
 
     def _order(self, oid, status, price=None):
@@ -339,14 +339,18 @@ class FakeAlpacaClient:
         return self.last
 
     def get_order_by_id(self, oid):
-        return self.last
+        if oid in self.closed:
+            return self.closed[oid]
+        return self.open.get(oid, self.last)
 
     def get_orders(self, req):
         return list(self.open.values())
 
     def cancel_order_by_id(self, oid):
+        from alpaca.trading.enums import OrderStatus
         self.calls.append(("cancel", oid))
-        self.open.pop(oid)
+        o = self.open.pop(oid)
+        self.closed[oid] = self._order(oid, OrderStatus.CANCELED)
 
     def get_open_position(self, symbol):
         from types import SimpleNamespace
@@ -456,3 +460,29 @@ def test_fill_audit_ignores_simulated_fills(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(fa, "ROOT", tmp_path)
     fa.main()
     assert "No real Alpaca paper fills" in capsys.readouterr().out
+
+
+def test_cancel_tolerates_lagging_order_list(monkeypatch):
+    """Alpaca's open-orders list can still show a just-filled order as open (seen live 3 Dec 2026)."""
+    import time
+    from types import SimpleNamespace
+    from alpaca.common.exceptions import APIError
+    from alpaca.trading.enums import OrderStatus
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    b = fake_alpaca(pos=1)
+    filled = b.client._order("7", OrderStatus.FILLED, 100.0)
+    stop = b.client._order("8", OrderStatus.NEW)
+    b.client.open = {"8": stop}
+    b.client.get_orders = lambda req: [b.client._order("7", OrderStatus.NEW), stop]   # stale: 7 already filled
+    orig = b.client.cancel_order_by_id
+
+    def cancel(oid):
+        if oid == "7":
+            b.client.calls.append(("cancel", oid))
+            raise APIError('{"code": 42210000, "message": "order is already in filled state"}',
+                           SimpleNamespace(response=SimpleNamespace(status_code=422)))
+        orig(oid)
+    b.client.cancel_order_by_id = cancel
+    b.client.closed["7"] = filled
+    b.flatten("SPY")
+    assert b.client.pos == 0 and ("close", -1) in b.client.calls

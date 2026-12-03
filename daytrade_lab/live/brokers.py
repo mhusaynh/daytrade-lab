@@ -122,13 +122,20 @@ class AlpacaPaperBroker:
         import time as _t
         from alpaca.trading.enums import QueryOrderStatus
         from alpaca.trading.requests import GetOrdersRequest
-        req = GetOrdersRequest(status=QueryOrderStatus.OPEN, symbols=[symbol])
-        open_ = self.client.get_orders(req)
+        from alpaca.common.exceptions import APIError
+        done = ("filled", "canceled", "expired", "rejected", "replaced", "done_for_day")
+        open_ = self.client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN, symbols=[symbol]))
         for o in open_:
-            self.client.cancel_order_by_id(o.id)
+            try:
+                self.client.cancel_order_by_id(o.id)
+            except APIError:
+                pass          # the list can lag: an order shown as open may have just filled or closed
+        # Check each order directly rather than trusting the (possibly lagging) open-orders list.
         for _ in range(30):
-            if not self.client.get_orders(req):
-                return len(open_)
+            states = [str(getattr(x.status, "value", x.status)).lower()
+                      for x in (self.client.get_order_by_id(o.id) for o in open_)]
+            if all(st in done for st in states):
+                return sum(st == "canceled" for st in states)
             _t.sleep(0.5)
         raise RuntimeError(f"open orders for {symbol} were not cancelled in time")
 
